@@ -136,7 +136,7 @@ function pullTick(p,t,dt){
 // ripple. Adjacent columns share the wave, but each has its own phase.
 function waterfalls(p){
   // Send the free ends out of the picture before putting the yarn under tension.
-  const travel=smooth(1+min(0,phase.t)/launchTime);
+  const travel=smooth(1+min(0,phase.t-p.start)/launchTime);
   if(!travel)return;
   const c=yarn[p.c], targetX=sx(p.slot)+Math.sin(clock*21)*4,targetY=rackY-4;
   const seconds=p.duration/p.ends.length;
@@ -145,7 +145,7 @@ function waterfalls(p){
   const strands=[];
   for(const stream of p.streams){
     const age=(p.depth-stream.start)*seconds;
-    const tail=(p.depth-stream.end)*seconds+max(0,phase.t-p.duration);
+    const tail=(p.depth-stream.end)*seconds+max(0,phase.t-p.start-p.duration);
     if(age<0||tail>=releaseTime)continue;
     const x=stream.x;
     const head=stream.first-SIDE*min(stream.end-stream.start-1,Math.floor(p.depth-stream.start));

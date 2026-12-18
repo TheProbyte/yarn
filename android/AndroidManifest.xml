@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.theprobyte.loopyloom" android:versionName="8.0" android:versionCode="8">
+    package="com.theprobyte.loopyloom" android:versionName="9.0" android:versionCode="9">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <application android:allowBackup="false" android:theme="@style/Theme.Loopy"
         android:usesCleartextTraffic="false" android:label="Loopy Loom" android:icon="@drawable/icon">

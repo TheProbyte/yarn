@@ -88,10 +88,36 @@ function pick(col){
 function beginPull(plans){
   plans.forEach(preparePull);
   const duration=max(...plans.map(p=>p.duration));
-  for(const p of plans)p.duration=duration;
+  for(const p of plans){p.duration=duration;p.start=0;}
   phase={kind:'pull',plans,t:-launchTime,d:duration+releaseTime,beat:-1,
     magnet:!!plans[0].magnet,source:state.grid.slice(),
     cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
+}
+// Add pulls to the running animation without rewinding its fabric or clocks.
+function joinPulls(){
+  if(mode||magnetQueued||triple(state.rack)||state.magnetSlot!=null)return;
+  if(phase&&(phase.kind!=='pull'||phase.magnet))return;
+  const rack=state.rack.slice();
+  for(const f of flights)rack[f.slot]=null;
+  const grid=state.grid.slice();
+  const removed=new Uint16Array(SIDE);
+  for(const p of phase?.plans||[]){
+    if(p.wound<p.cells.length)rack[p.slot]=null;
+    for(let i=0;i<p.wound;i++)removed[column(p.cells[i])]++;
+    // A stitch may only be promised to one reel.
+    for(let i=p.wound;i<p.cells.length;i++)grid[grid.length-SIDE+column(p.cells[i])]=null;
+  }
+  const ready=ripPlan({grid,rack});
+  if(!ready.length)return;
+  if(!phase){beginPull(ready);return;}
+  for(const p of ready){
+    // Cuts and shifts refer to rows at the beginning of the animation.
+    p.cells=p.cells.map(k=>k-removed[column(k)]*SIDE);
+    preparePull(p);
+    p.start=phase.t+launchTime;
+    phase.plans.push(p);
+    phase.d=max(phase.d,p.start+p.duration+releaseTime);
+  }
 }
 function advance(){
   if(phase||flights.length||mode)return;
@@ -140,14 +166,20 @@ function update(dt){
     if(f.t>=1)tone(-5,.13);
   }
   flights=flights.filter(f=>f.t<1);
-  if(landing&&!flights.length)advance();
+  if(landing>flights.length){
+    if(!phase&&!flights.length)advance();
+    else joinPulls();
+  }
   if(phase){
     phase.t+=dt;
     if(phase.kind==='pull'&&phase.t>=0){
+      const before=state.remaining;
       for(const p of phase.plans){
-        pullTick(p,phase.t,dt);
+        if(phase.t<p.start||p.wound===p.cells.length)continue;
+        pullTick(p,phase.t-p.start,dt);
         if(p.wound===p.cells.length&&p.magnet)delete state.magnetSlot;
       }
+      if(state.remaining!==before)joinPulls();
       const beat=Math.floor(phase.t/.085);
       if(beat!==phase.beat){
         phase.beat=beat;
@@ -188,11 +220,11 @@ function board(){
   const group=phase?.group;
   state.rack.forEach((sp,slot)=>{
     if(!sp||group?.includes(slot)||flights.some(f=>f.slot===slot))return;
-    const p=plans.find(p=>p.slot===slot);
+    const p=plans.find(p=>p.slot===slot&&p.wound<p.cells.length);
     const x=sx(slot);
     if(p)rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',2);
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,p&&phase.t>=0&&p.wound<p.cells.length);
+    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,p&&phase.t>=p.start);
   });
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);
