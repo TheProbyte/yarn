@@ -108,7 +108,7 @@ function fitWave(front,room){
 // Each pass expands one stitch from ALL exposed edges. The wave boundaries
 // stay with the plan so the renderer can pull the whole front in unison.
 function ripPlan({grid,rack}){
-  const plans=[],used=new Set(),seen=new Uint8Array(grid.length);
+  const plans=[],used=new Set();
   const top=grid.length-VISIBLE;
   rack.forEach((spool,slot)=>{
     if(!spool||used.has(spool.c))return;
@@ -116,7 +116,7 @@ function ripPlan({grid,rack}){
     used.add(c);
     let front=[];
     for(let k=grid.length-SIDE;k<grid.length;k++){
-      if(grid[k]===c){front.push(k);seen[k]=1;}
+      if(grid[k]===c)front.push(k);
     }
     if(!front.length)return;
     const roots=front;
@@ -125,17 +125,9 @@ function ripPlan({grid,rack}){
       const wave=fitWave(front,spool.left-cells.length);
       cells.push(...wave);
       ends.push(cells.length);
-      const next=[];
-      function visit(k){
-        if(!seen[k]&&grid[k]===c){seen[k]=1;next.push(k);}
-      }
-      for(const k of wave){
-        if(k>=top+SIDE)visit(k-SIDE);
-        if(k+SIDE<grid.length)visit(k+SIDE);
-        if(k%SIDE)visit(k-1);
-        if(k%SIDE<SIDE-1)visit(k+1);
-      }
-      front=next;
+      // Each column stops independently at the first different dye.
+      // A horizontal bridge can never bypass a blocker in this column.
+      front=wave.map(k=>k-SIDE).filter(k=>k>=top&&grid[k]===c);
     }
     plans.push({slot,c,cells,ends,roots});
   });

@@ -49,6 +49,23 @@ function tests(){
   const all=ripPlan(greens(100))[0];
   assert.deepEqual(all.ends,[10,20,30,40]);
   assert(!all.cells.includes(last-20-SIDE),'floating green must wait');
+  // A blue arch is connected sideways above red. Only its two exposed
+  // legs can wind until the red stitch between them is removed.
+  const arch={grid:Array(VISIBLE).fill(null),rack:[spool('b',5),null]};
+  for(const k of [last,last-2,last-SIDE,last-SIDE-1,last-SIDE-2])arch.grid[k]='b';
+  arch.grid[last-1]='r';
+  const legs=ripPlan(arch);
+  assert.deepEqual(legs[0].ends,[2,4]);
+  assert(!legs[0].cells.includes(last-SIDE-1));
+  checkLive(arch,legs);
+  assert.equal(arch.grid[last-SIDE-1],'b');
+  assert.equal(arch.grid[last-1],'r');
+  assert.equal(arch.rack[0].left,1);
+  assert.equal(ripPlan(arch).length,0);
+  arch.rack[1]=spool('r',1);
+  settle(arch);
+  assert(arch.rack.every(s=>!s)&&arch.grid.every(c=>!c));
+
   const simple={grid:Array(SIDE*SIDE).fill(null),rack:[spool('b',2),spool('r',1),spool('b',1)]};
   simple.grid[last]='b';simple.grid[last-SIDE]='r';simple.grid[last-2*SIDE]='b';simple.grid[last-3*SIDE]='b';
   settle(simple);

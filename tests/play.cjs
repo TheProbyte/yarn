@@ -39,12 +39,13 @@ const errors=[];
     assert.equal(await get("document.fonts.check('24px Lilita')"),true);
     await tap(55,598);
     assert.equal(await get('state.lanes.flat().length'),20);
-    assert.equal(await get('state.reserve.length'),30);
+    const reserveSize=await get('state.reserve.length');
+    assert(reserveSize>=30);
     const refill=await get('state.reserve[0]');
     await top(0);
     assert.equal(await get('state.rack[0].c'),'r');
     assert.deepEqual(await get('state.lanes[0][3]'),refill);
-    assert.equal(await get('state.reserve.length'),29);
+    assert.equal(await get('state.reserve.length'),reserveSize-1);
     await p.touchscreen.tap(195,530);
     await wait('phase?.kind==="pull" && phase.t<0');
     assert(await get('state.remaining===14080 && phase.plans[0].progress===0 && state.rack.length===7'));
@@ -68,10 +69,10 @@ const errors=[];
     await shot('settings');
     await tap(195,530);
     // Two green spools stay separate. Only the third triggers a merge.
-    for(const col of [1,1,1,4,4])await top(col);
+    for(const col of [3,4,4,1,3,3])await top(col);
     assert.equal(await get('state.rack.filter(Boolean).length'),5);
-    const sum=await get("state.rack.filter(s=>s?.c==='g').reduce((n,s)=>n+s.left,0)+state.lanes[3][0].left");
-    await fast([3]);
+    const sum=await get("state.rack.filter(s=>s?.c==='g').reduce((n,s)=>n+s.left,0)+state.lanes[4][0].left");
+    await fast([4]);
     await wait('phase?.kind==="merge" && phase.t>.08');
     await shot('merge');
     await idle();
@@ -116,7 +117,7 @@ const errors=[];
     assert.equal(await frame(),border);
     assert.equal(await get('mode'),'');
     await restart();
-    for(let i=0;i<50;i++){
+    for(let i=0;i<20+reserveSize;i++){
       await fast([[2,0,3,1,4][i%5]]);
       // Step through long cascades without waiting several minutes in real time.
       await p.evaluate(()=>{

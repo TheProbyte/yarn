@@ -192,7 +192,7 @@ function board(){
     const x=sx(slot);
     if(p)rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',2);
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,!!p);
+    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,p&&phase.t>=0&&p.wound<p.cells.length);
   });
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);

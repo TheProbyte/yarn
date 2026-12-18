@@ -14,17 +14,7 @@ function makeRoll(){
   const source=phase?.source||state.grid;
   roll=offscreen(w,h,1,()=>{
     source.forEach((c,k)=>{
-      if(!c)return;
-      // Four fine loops per game cell. Round diagonal joins without
-      // blending the dyes or changing the capacity of a saved puzzle.
-      const x=column(k),y=row(k),d=tile/2;
-      const l=x&&source[k-1]||c,r=x<SIDE-1&&source[k+1]||c;
-      const u=source[k-SIDE]||c,b=source[k+SIDE]||c;
-      const turn=l!==r&&u!==b;
-      for(let j=0;j<2;j++)for(let i=0;i<2;i++){
-        const side=i?r:l;
-        ctx.drawImage(stitch(turn&&side===(j?b:u)?side:c),x*tile+i*d,y*tile+j*d,d,d);
-      }
+      if(c)ctx.drawImage(stitch(c),column(k)*tile,row(k)*tile,tile,tile);
     });
   });
   buffer=offscreen(w,h,1,()=>{});
@@ -99,15 +89,6 @@ function magnetWaves(p){
 
 function preparePull(p){
   if(p.magnet)magnetWaves(p);
-  else{
-    // Connectivity selects the yarn. Wind it in horizontal layers,
-    // independent of the path used to find the connected component.
-    p.cells.sort((a,b)=>b-a);
-    p.ends=[];
-    for(let i=0;i<p.cells.length;i++){
-      if(row(p.cells[i])!==row(p.cells[i+1]))p.ends.push(i+1);
-    }
-  }
   p.wound=0;
   p.progress=0;
   p.nextWave=0;
@@ -127,13 +108,6 @@ function preparePull(p){
       }
       stream.last=k;
       stream.end++;
-    }
-  }
-  // A nearly full spool can have fewer stitches left than exposed columns.
-  // Show tension along the whole edge even when only part can come away.
-  if(p.roots&&p.roots.length>p.cells.length){
-    for(const k of p.roots){
-      if(!byColumn[column(k)])p.streams.push({x:column(k),first:k,start:0,end:1});
     }
   }
   p.duration=2/.75*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
@@ -239,10 +213,28 @@ function waterfalls(p){
   ctx.setLineDash([]);
   ctx.restore();
 }
+// A continuous color key on the rail shows the exact exposed row,
+// including single stitches and empty columns near the end of a level.
+function edgeGuide(){
+  const y=clothY+size+2,base=state.grid.length-SIDE;
+  rect(clothX-1,y-1,size+2,9,2,'#482e20','#ffe5a6',.9);
+  for(let i=0;i<SIDE;){
+    const c=state.grid[base+i];
+    let j=i+1;
+    while(j<SIDE&&state.grid[base+j]===c)j++;
+    if(c){
+      const x=clothX+i*pitch,w=(j-i)*pitch;
+      rect(x+.35,y,w-.7,7,1,yarn[c]);
+      rect(x+.6,y,w-1.2,1.4,.6,'#ffffff75');
+    }
+    i=j;
+  }
+}
 function cloth(){
   const plans=phase?.kind==='pull'?phase.plans:[];
   if(plans.length)paintStrips(phase);
   else ctx.drawImage(roll,0,layers()*tile,roll.width,roll.width,clothX,clothY,size,size);
+  edgeGuide();
   const inFlight=plans.reduce((sum,p)=>sum+p.progress-p.wound,0);
   header(1-(state.remaining-inFlight)/state.grid.length);
   for(const p of plans)waterfalls(p);

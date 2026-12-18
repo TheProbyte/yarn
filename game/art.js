@@ -149,13 +149,28 @@ function icon(type,x,y,s=1) {
 }
 function numbered(sp,x,y,s=1,small=false,pulling=false){
   const full=1-sp.left/sp.size;
-  spool(x,y,sp.c,s,small?.68+.32*full:1,pulling?.085*Math.sin(clock*26):0);
+  spool(x,y,sp.c,s,small?.68+.32*full:1,0);
   const n=String(sp.left*UNITS);
   if(small){
     if(pulling){
-      const h=y-5+Math.sin(clock*26)*3;
-      ctx.beginPath();ctx.moveTo(x-10,h);ctx.quadraticCurveTo(x,h+6,x+10,h-2);
-      finish(null,shade(yarn[sp.c],.52),1.6);
+      // Turn the rim in perspective around a fixed axle. The counter
+      // stays still while the yarn guide traverses the barrel.
+      local(x,y,s,()=>{
+        const angle=clock*10;
+        for(let j=0;j<4;j++){
+          const a=angle+j*Math.PI/2,u=Math.cos(a),v=Math.sin(a);
+          ctx.beginPath();ctx.moveTo(11*u,-23+4.1*v);ctx.lineTo(20*u,-23+7*v);
+          finish(null,j===0?'#fffbea':'#ab5932',j===0?3.4:2);
+        }
+        const w=10+16*(.68+.32*full),h=-3+Math.sin(angle*.43)*6;
+        ctx.beginPath();ctx.moveTo(-w,h-4);ctx.quadraticCurveTo(0,h+8,w,h);
+        finish(null,shade(yarn[sp.c],-.38),3.5);
+        finish(null,shade(yarn[sp.c],.48),1.9);
+        for(let j=0;j<3;j++){
+          const a=angle+j*Math.PI*2/3;
+          if(Math.cos(a)>0)oval(w*Math.sin(a),h+2,2.7*Math.cos(a),1.3,'#fff7d9');
+        }
+      });
     }
     label(n,x,y+13,n.length>3?11.5:13.5,cream,'#33291d',3);
   }else{
