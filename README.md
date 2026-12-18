@@ -2,22 +2,26 @@
 
 [Download Loopy Loom for Android](https://github.com/TheProbyte/yarn/raw/refs/heads/main/downloads/LoopyLoom.apk)
 
-A tiny offline stitching puzzle with 12 original pictures. Stitch a kitten in a teacup, a sleepy fox and a very serious pirate penguin. Finish the album to play new color combinations and deals.
+Unravel 12 knitted woodland scenes, from a frog on a lily pad to a mountain sunrise. Each starts with 1,600 stitches and 20 numbered spools. Finish the field journal to revisit the pictures with new deals.
 
-<img src="docs/start.png" alt="Twenty spools below a kitten embroidery" width="30%"> <img src="docs/half.png" alt="A partly stitched picture and waiting spool" width="30%"> <img src="docs/win.png" alt="Completed Kit-tea embroidery" width="30%">
+<img src="docs/start.png" alt="A frog beside a mushroom above the tray and 20 spools" width="30%"> <img src="docs/pull.png" alt="A blue thread unwinding from the bottom of the pond" width="30%"> <img src="docs/half.png" alt="A partly unraveled square with waiting spools" width="30%">
 
 ## Install
 
 Use Android 8 or newer with an up-to-date Android System WebView. Open the APK from Downloads. If Android prompts you, allow your browser or file manager to install this app. You can turn that permission off again after installation.
 
+Version 2 is signed with the same certificate as version 1. Choose **Update** to keep your sound preference and the number of levels unlocked. The new game starts at the pond because in-progress stitching puzzles cannot be converted to unraveling puzzles.
+
 The APK is a locally signed build for direct installation. It requests no Android permissions. All artwork, sound generation, game logic and fonts run on the phone. There are no ads, purchases, account requirements or analytics. Clearing app data or uninstalling removes local progress.
 
 ## Play
 
-- Tap any of the five top spools. The first color under **Next** stitches immediately. The other two colors show what's coming.
-- Park other colors in the single row of ten slots. They unwind automatically when their turn arrives. Tap other columns while stitching to queue moves.
-- If the tray fills, **Revive** returns waiting spools to the board and keeps every finished stitch. It's always free.
-- **Undo** takes back a move, **Mix** brings the needed color to the top, and **Hint** points the way. Use the gear for sound and restart. The book contains your finished designs.
+- Tap a spool in the top row of the supply to send it to one of ten slots. Start with the blue spool in the middle to pull out the pond.
+- Spools collect matching stitches connected to the bottom edge. The thread travels through shared sides. Diagonals and isolated patches wait.
+- Each stitch winds five units onto the spool. Its number shows how much room remains. At zero, the spool leaves and frees a slot.
+- Yarn above a gap falls straight down. Waiting spools begin pulling automatically when a match lands. You can send more spools while yarn is moving.
+- If all ten slots are full and none can pull, use **Revive** to return the spools to the supply. The picture and every spool keep their progress.
+- **Undo** reverses a move, **Mix** brings a matching color up, and **Hint** points the way. Use the gear for sound and restart, or open the field journal to replay a picture.
 
 ## Build and test
 

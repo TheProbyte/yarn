@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         game = new WebView(this);
-        game.setBackgroundColor(0xffffdae4);
+        game.setBackgroundColor(0xfffae7be);
         game.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         game.getSettings().setJavaScriptEnabled(true);
         game.getSettings().setDomStorageEnabled(true);
