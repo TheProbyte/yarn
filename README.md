@@ -2,7 +2,7 @@
 
 [Download Loopy Loom for Android](https://github.com/TheProbyte/yarn/raw/refs/heads/main/downloads/LoopyLoom.apk)
 
-Unravel 12 knitted woodland scenes, from a frog on a lily pad to a mountain sunrise. Each starts with 1,600 stitches and 20 numbered spools. Finish the field journal to revisit the pictures with new deals.
+Unravel 12 knitted woodland scenes, from a frog on a lily pad to a mountain sunrise. Each picture is knit from 6,400 tiny stitches. Another 96 rows of patchwork roll down from above the frame as you pull. Clear all 14,080 stitches to finish a level. Finish the field journal to revisit the pictures with new deals.
 
 <img src="docs/start.png" alt="A frog beside a mushroom above the tray and 20 spools" width="30%"> <img src="docs/pull.png" alt="A blue thread unwinding from the bottom of the pond" width="30%"> <img src="docs/half.png" alt="A partly unraveled square with waiting spools" width="30%">
 
@@ -10,18 +10,18 @@ Unravel 12 knitted woodland scenes, from a frog on a lily pad to a mountain sunr
 
 Use Android 8 or newer with an up-to-date Android System WebView. Open the APK from Downloads. If Android prompts you, allow your browser or file manager to install this app. You can turn that permission off again after installation.
 
-Version 2 is signed with the same certificate as version 1. Choose **Update** to keep your sound preference and the number of levels unlocked. The new game starts at the pond because in-progress stitching puzzles cannot be converted to unraveling puzzles.
+Version 3 is signed with the same certificate as versions 1 and 2. Choose **Update** to keep your level, unlocked pictures and sound preference. Your current picture restarts with a longer roll of yarn and a new deal.
 
 The APK is a locally signed build for direct installation. It requests no Android permissions. All artwork, sound generation, game logic and fonts run on the phone. There are no ads, purchases, account requirements or analytics. Clearing app data or uninstalling removes local progress.
 
 ## Play
 
-- Tap a spool in the top row of the supply to send it to one of ten slots. Start with the blue spool in the middle to pull out the pond.
-- Spools collect matching stitches connected to the bottom edge. The thread travels through shared sides. Diagonals and isolated patches wait.
-- Each stitch winds five units onto the spool. Its number shows how much room remains. At zero, the spool leaves and frees a slot.
-- Yarn above a gap falls straight down. Waiting spools begin pulling automatically when a match lands. You can send more spools while yarn is moving.
-- If all ten slots are full and none can pull, use **Revive** to return the spools to the supply. The picture and every spool keep their progress.
-- **Undo** reverses a move, **Mix** brings a matching color up, and **Hint** points the way. Use the gear for sound and restart, or open the field journal to replay a picture.
+- Tap any of the five top spools. A new one slides into the bottom of that column until the reserve runs out. Each level has 50 spools, with 20 on display and 30 in reserve.
+- The ten slots above the supply hold spools that automatically wind matching yarn connected to the bottom edge. Stitches must share a side. Try the middle blue spool first to pull the pond apart.
+- Each stitch fills two units. The number counts down to zero, then the spool leaves. Other stitches slip into the gap, bringing hidden patches down into view.
+- Three spools of the same color in the tray merge into one. Their remaining numbers add up and two slots open. You can keep tapping while the yarn winds.
+- **Shuffle** rearranges the spools on display. **Magnet** lets you pick a bottom color by tapping a swatch or the bottom of the picture. It pulls a matching spool into the tray, even from the reserve.
+- If all ten slots are full and nothing can pull or merge, **Revive** returns the waiting spools to the supply. The fabric and spool counts keep their progress.
 
 ## Build and test
 

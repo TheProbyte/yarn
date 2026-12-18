@@ -1,37 +1,37 @@
-const storeKey='loopy-loom-2';
+const storeKey='loopy-loom-3';
 let save={level:0,unlocked:0,sound:true};
 try {
   const data=JSON.parse(localStorage.getItem(storeKey));
   if(data)Object.assign(save,data);
   else {
-    const old=JSON.parse(localStorage.getItem('loopy-loom-1'));
-    if(old){save.sound=old.sound;save.unlocked=old.unlocked;}
+    const old=JSON.parse(localStorage.getItem('loopy-loom-2')||localStorage.getItem('loopy-loom-1'));
+    if(old){save.level=old.level;save.sound=old.sound;save.unlocked=old.unlocked;}
   }
 }catch{}
-let level,state,historyList=[],mode='',targets=[],hint=null,bursts=[],chimes;
+let level,state,mode='',targets=[],hint=null,bursts=[],chimes;
 let phase=null,flights=[],clothX,clothY,size,rackY,rowY,rowStep,toolY,background,pitch;
 let then=0,clock=0,scheduled=false;
 const center=195,sx=i=>33+i*36,laneX=i=>55+70*i;
 const rowPos=i=>rowY+i*rowStep;
-const cellX=k=>clothX+k%SIDE*pitch;
-const cellY=k=>clothY+Math.floor(k/SIDE)*pitch;
 const ease=t=>1-(1-t)**3;
 function persist(){
-  save.level=level;save.state=state;save.undo=historyList.slice(-20);
+  save.level=level;save.state=state;
   try{localStorage.setItem(storeKey,JSON.stringify(save));}catch{}
 }
 function start(n,resume=false){
   level=n;state=resume&&save.state?save.state:puzzle(n);
-  historyList=resume&&save.undo?save.undo:[];
+  state.remaining=state.grid.filter(Boolean).length;
+  rearrange=null;magnetQueued=false;
   flights=[];phase=null;hint=null;bursts=[];mode='';
-  if(!state.grid.some(Boolean))mode='won';
+  if(pitch)makeRoll();
+  if(!state.remaining){mode='won';save.unlocked=max(level+1,save.unlocked);}
   else advance();
   persist();wake();
 }
 function resize(){
   H=max(690,min(930,Math.round(innerHeight*W/innerWidth)));
   const ratio=min(innerWidth/W,innerHeight/H);
-  scale=min(4,ratio*devicePixelRatio);
+  scale=min(3,ratio*devicePixelRatio);
   screenCanvas.width=W*scale;screenCanvas.height=H*scale;
   screenCanvas.style.width=W*ratio+'px';screenCanvas.style.height=H*ratio+'px';
   ctx.setTransform(scale,0,0,scale,0,0);ctx.lineJoin=ctx.lineCap='round';
@@ -39,7 +39,7 @@ function resize(){
   clothX=(W-size)/2;clothY=84;pitch=size/SIDE;
   rackY=clothY+size+55;toolY=H-39;
   rowStep=(toolY-43-rackY-47)/4;rowY=rackY+47+rowStep/2;
-  background=offscreen(W,H,scale,landscape);wake();
+  background=offscreen(W,H,scale,landscape);makeRoll();wake();
 }
 function register(x,y,w,h,fn){targets.push({x,y,w,h,fn});}
 function tone(note=0,duration=.12,volume=.05,delay=0){
@@ -53,38 +53,76 @@ function tone(note=0,duration=.12,volume=.05,delay=0){
 function burst(x,y,color,n=10){
   for(let i=0;i<n;i++)bursts.push({x,y,c:i%2?color:cream,dx:(Math.random()-.5)*136,dy:-20-Math.random()*92,t:0,r:2+Math.random()*5});
 }
-function pick(col){
-  if(mode||!state.lanes[col]?.length||!state.rack.includes(null))return;
-  historyList.push(copyState(state));
-  if(historyList.length>20)historyList.shift();
-  const slot=take(state,col);
-  flights.push({slot,col,t:0});
-  hint=null;tone(-10,.18);persist();
+let rearrange=null, magnetQueued=false;
+function notice(text){hint={text,end:clock+1.6};}
+function pick(col,row=0,magnet=false){
+  if(mode||rearrange||!state.rack.includes(null))return;
+  const slot=take(state,col,row);
+  if(slot<0)return;
+  // Lock in the visible counters when a third spool joins a moving pair.
+  // Only the portion already shown has been wound onto the spool.
+  if(phase?.kind==='pull'&&triple(state.rack)){
+    const plans=phase.plans;
+    for(const p of plans){
+      const count=pulled(p);
+      p.cells.length=count;
+      p.progress=count;
+    }
+    phase=null;
+    finishPull(plans);
+  }
+  const x=col<0?center:laneX(col);
+  const y=col<0?H+20:rowPos(row);
+  flights.push({slot,col,row,x,y,t:0,magnet});
+  hint=null;magnetQueued=false;tone(-10,.18);persist();
 }
 function advance(){
   if(phase||flights.length||mode)return;
-  const plans=ripPlan(state);
-  if(plans.length){
-    const largest=max(...plans.map(p=>p.cells.length));
-    phase={kind:'pull',plans,t:0,d:.09+Math.sqrt(largest)*.098,beat:-1};
+  const group=triple(state.rack);
+  if(group){
+    phase={kind:'merge',group,t:0,d:.52};
+    [0,5,9].forEach((n,j)=>tone(n,.26,.055,j*.085));
     return;
   }
-  if(!state.grid.some(Boolean)){
+  const plans=ripPlan(state);
+  if(plans.length){
+    plans.forEach(preparePull);
+    const duration=max(...plans.map(p=>p.duration));
+    for(const p of plans)p.duration=duration;
+    phase={kind:'pull',plans,t:0,d:duration+.095,beat:-1};
+    return;
+  }
+  if(!state.remaining){
     save.unlocked=max(level+1,save.unlocked);
     for(let i=0;i<8;i++)burst(center+Math.cos(i)*size*.4,clothY+size/2+Math.sin(i)*size*.4,yarn['yagrobwy'[i]],19);
     [0,4,7,12,16].forEach((n,i)=>tone(n,.65,.09,i*.09));
     phase={kind:'celebrate',t:0,d:.72};
   }else if(stuck(state))mode='stuck';
+  else if(magnetQueued)mode='magnet';
+  magnetQueued=false;hint=null;
   persist();
 }
-function pulled(p){
-  const t=min(1,phase.t/phase.d);
-  return Math.min(p.cells.length,Math.floor(p.cells.length*t));
+function finishPull(plans){
+  for(const p of plans)erase(p);
+  const strips=applyRip(state,plans,true);
+  prepareFall(strips);
+  for(const p of plans){
+    state.remaining-=p.cells.length;
+    if(!state.rack[p.slot]){
+      burst(sx(p.slot),rackY,yarn[p.c],12);tone(12,.21);
+    }
+  }
+  const shift=strips.reduce((a,s)=>max(a,s.shift),0);
+  if(shift)phase={kind:'drop',strips,t:0,d:.105+min(.22,Math.sqrt(shift)*.03)};
 }
 function update(dt){
+  if(rearrange){
+    rearrange.t+=dt/.42;
+    if(rearrange.t>=1)rearrange=null;
+  }
   const landing=flights.length;
   for(const f of flights){
-    f.t+=dt/.21;
+    f.t+=dt/(f.magnet?.42:.225);
     if(f.t>=1)tone(-5,.13);
   }
   flights=flights.filter(f=>f.t<1);
@@ -92,38 +130,33 @@ function update(dt){
   if(phase){
     phase.t+=dt;
     if(phase.kind==='pull'){
-      const beat=Math.floor(phase.t/.066);
+      for(const p of phase.plans)pullTick(p,phase.t);
+      const beat=Math.floor(phase.t/.085);
       if(beat!==phase.beat){
         phase.beat=beat;
-        tone([-8,-5,-1,2,4,7,9,11][beat%8],.072,.028);
+        if(phase.t<phase.d-.095)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
         for(const p of phase.plans){
-          const k=p.cells[min(p.cells.length-1,pulled(p))];
-          burst(cellX(k)+pitch/2,cellY(k)+pitch/2,yarn[p.c],2);
+          const k=p.cells[pulled(p)];
+          if(k!==undefined)burst(clothX+(column(k)+.5)*pitch,clothY+(row(k)-layers()+.5)*pitch,yarn[p.c],1);
         }
       }
     }
+    if(phase.kind==='merge'&&!phase.popped&&phase.t>=phase.d*.72){
+      phase.popped=true;
+      const index=phase.group[0];
+      burst(sx(index),rackY,yarn[state.rack[index].c],22);
+      tone(16,.31,.085);
+    }
     if(phase.t>=phase.d){
       const done=phase;phase=null;
-      if(done.kind==='pull'){
-        const drops=applyRip(state,done.plans);
-        for(const p of done.plans){
-          if(!state.rack[p.slot]){
-            burst(sx(p.slot),rackY,yarn[p.c],14);tone(12,.26);
-          }
-        }
-        if(drops.length){
-          const shifts=new Int16Array(SIDE*SIDE);
-          for(const f of drops)shifts[f.to]=(f.to-f.from)/SIDE;
-          phase={kind:'drop',shifts,t:0,d:.20};
-        }
-        persist();
-      }
+      if(done.kind==='pull')finishPull(done.plans);
+      if(done.kind==='merge')merge(state.rack,done.group);
       if(done.kind==='celebrate')mode='won';
       else advance();
     }
   }
   for(const b of bursts){b.t+=dt;b.x+=b.dx*dt;b.y+=b.dy*dt;b.dy+=220*dt;}
-  bursts=bursts.filter(b=>b.t<.65);
+  bursts=bursts.filter(b=>b.t<.48);
   if(hint&&clock>hint.end)hint=null;
 }
 function header(progress){
@@ -137,103 +170,134 @@ function header(progress){
   register(34,34,56,55,()=>mode='settings');
   register(356,34,56,55,()=>mode='album');
 }
-function thread(p){
-  const k=p.cells[min(p.cells.length-1,pulled(p))];
-  const x=cellX(k)+pitch/2,y=cellY(k)+pitch/2,a=sx(p.slot);
-  const wave=Math.sin(clock*28+p.slot);
-  const b=rackY-6;
-  ctx.beginPath();ctx.moveTo(a+wave*7,b);
-  ctx.bezierCurveTo(a+wave*15,b-52,x+wave*18,y+(b-y)*.56,x,y);
-  finish(null,shade(yarn[p.c],-.46),5.4);finish(null,yarn[p.c],3.8);
-  finish(null,'#fff9',1);
-  dot(x,y,5,'#fff9');sparkle(x,y,10,'white');
-}
-function cloth(){
-  const hidden=new Uint8Array(state.grid.length);
-  const pulls=phase?.kind==='pull'?phase.plans:[];
-  for(const p of pulls){
-    const n=pulled(p);
-    for(let i=0;i<n;i++)hidden[p.cells[i]]=1;
-  }
-  const fall=phase?.kind==='drop'?phase:null;
-  const t=fall?fall.t/fall.d:0;
-  const offset=t<.78?1-(t/.78)**2:Math.sin((t-.78)/.22*Math.PI)*.036;
-  let remaining=0;
-  for(let k=0;k<state.grid.length;k++){
-    const c=state.grid[k];
-    if(c&&!hidden[k]){
-      const shift=fall?fall.shifts[k]*offset*pitch:0;
-      stitchAt(c,cellX(k),cellY(k)-shift,pitch);
-      remaining++;
-    }
-  }
-  header(1-remaining/state.grid.length);
-  for(const p of pulls)thread(p);
-}
 function board(){
   const plans=phase?.kind==='pull'?phase.plans:[];
+  const group=phase?.group;
   state.rack.forEach((sp,slot)=>{
-    if(!sp||flights.some(f=>f.slot===slot))return;
+    if(!sp||group?.includes(slot)||flights.some(f=>f.slot===slot))return;
     const p=plans.find(p=>p.slot===slot);
     const x=sx(slot);
     if(p)rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff4be',2);
     numbered(p?{...sp,left:sp.left-pulled(p)}:sp,x,rackY-3,.53,true,!!p);
   });
-  const zoom=min(1.02,rowStep/65);
-  const first=level===0&&!historyList.length&&!state.rack.some(Boolean)&&state.grid.every(Boolean);
-  const point=hint?.col??(first?2:-1);
+  if(group)merging(group,phase.t/phase.d);
+  const zoom=min(.94,rowStep/66);
+  const point=level===0&&state.remaining===state.grid.length&&!state.rack.some(Boolean)?
+    state.lanes.findIndex(l=>l[0]?.c==='b'):-1;
+  ctx.save();
+  ctx.beginPath();ctx.rect(12,rowY-rowStep*.5-4,366,4*rowStep+8);ctx.clip();
   state.lanes.forEach((lane,col)=>{
     const x=laneX(col);
+    if(lane.length)register(x,rowY,69,rowStep,()=>pick(col));
     for(let i=lane.length-1;i>=0;i--){
-      const offset=flights.filter(f=>f.col===col).reduce((sum,f)=>sum+1-ease(f.t),0);
+      const offset=flights.filter(f=>f.col===col&&i>=f.row).reduce((sum,f)=>sum+1-ease(f.t),0);
       const y=rowPos(i+offset),selected=i===0&&point===col;
-      const s=zoom*(i?.92:1);
-      if(!i){
-        rect(x-32,y-rowStep/2+1,64,rowStep-2,16,selected?'#ffdf77':'#f6e4b6',selected?'#fff9cd':'#fff1ca',selected?3:1.5);
-        register(x,rowY,69,rowStep,()=>pick(col));
+      const s=zoom*(i?.87:1);
+      let a=x,b=y;
+      if(rearrange){
+        const from=rearrange.origins.get(lane[i]);
+        const t=smooth(rearrange.t);
+        a=lerp(from.x,x,t);
+        b=lerp(from.y,y,t)-Math.sin(t*Math.PI)*12;
       }
-      oval(x,y+25*s,26*s,8*s,'#50271172');
-      numbered(lane[i],x,y,s);
-      if(i)rect(x-31,y-rowStep/2+1,62,rowStep-1,14,'#44261142');
+      if(!i&&!rearrange){
+        rect(x-32,y-rowStep/2+1,64,rowStep-2,16,selected?'#ffdf77':'#fff9da',selected?'#f4a82c':'#e3b56c',selected?2:1);
+      }
+      oval(a,b+25*s,26*s,8*s,'#50271144');
+      numbered(lane[i],a,b,s);
     }
   });
-  if(point>=0&&!mode){
-    local(laneX(point),rowY-rowStep*.52,1,()=>path('M-11 -9 H11 L0 3Z','#ffbc22','#694022',2));
+  ctx.restore();
+  if(point>=0&&!mode&&!rearrange){
+    local(laneX(point),rowY-rowStep*.52,1,()=>path('M-10 -8 H10 L0 3Z','#ffbc22','#694022',2));
   }
-  for(const {slot,col,t} of flights){
-    const x=laneX(col);
-    numbered(state.rack[slot],x+(sx(slot)-x)*ease(t),rowY+(rackY-rowY)*t-54*Math.sin(t*Math.PI),zoom+(.55-zoom)*t);
+  for(const {slot,col,x,y,t,magnet} of flights){
+    const u=smooth(t),a=lerp(x,sx(slot),u),b=lerp(y,rackY-3,u)-36*Math.sin(t*Math.PI);
+    if(magnet){
+      for(let j=1;j<6;j++){
+        const v=max(0,t-j*.05);
+        dot(lerp(x,sx(slot),smooth(v)),lerp(y,rackY-3,smooth(v))-36*Math.sin(v*Math.PI),7-j,'#fff8b9aa');
+      }
+    }
+    numbered(state.rack[slot],a,b,lerp(zoom,.55,u));
   }
   if(hint&&!mode){
     button(center,rowPos(2),330,39);
     label(hint.text,center,rowPos(2)+1,16,ink,null,0,'Fredoka');
   }
-  register(75,toolY,112,52,undo);
-  register(195,toolY,112,52,()=>remix(false));
-  register(315,toolY,112,52,showHint);
-}
-function showHint(){
-  const col=hintLane(state),edge=bottom(state.grid);
-  if(col<0)return;
-  const depth=state.lanes[col].findIndex(s=>edge.has(s.c));
-  if(depth>=state.rack.filter(s=>!s).length){
-    hint={col:-1,text:'Mix to reach a bottom color.',end:clock+2.5};return;
-  }
-  hint={col,text:depth?'Clear this column to reach a match.':'Pull matching yarn from the bottom!',end:clock+2.5};
-}
-function undo(){
-  if(!historyList.length){hint={col:-1,text:'No moves to undo yet',end:clock+1.4};return;}
-  state=historyList.pop();hint=null;mode='';advance();persist();
+  register(105,toolY,157,55,()=>remix(false));
+  register(285,toolY,157,55,openMagnet);
 }
 function remix(rescue){
-  if(rescue)historyList=[];
-  else historyList.push(copyState(state));
-  mix(state,rescue);hint=null;mode='';
-  for(let i=0;i<5;i++)burst(laneX(i),rowY,yarn[state.lanes[i][0]?.c]||cream,6);
+  if(rearrange||flights.length)return;
+  if(!rescue){
+    const origins=new Map();
+    state.lanes.forEach((lane,col)=>lane.forEach((sp,i)=>origins.set(sp,{x:laneX(col),y:rowPos(i)})));
+    if(origins.size<2){notice('No other spools to swap.');return;}
+    rearrange={origins,t:0};
+  }
+  mix(state,rescue);hint=null;magnetQueued=false;mode='';
+  [0,3,7].forEach((n,i)=>tone(n,.12,.04,i*.045));
+  if(rescue)for(let i=0;i<5;i++)burst(laneX(i),rowY,yarn[state.lanes[i][0]?.c]||cream,6);
   persist();
+}
+const colorNames={a:'Mint',b:'Blue',f:'Pine',g:'Leaf',y:'Gold',o:'Orange',r:'Red',i:'Cocoa',w:'Cream',v:'Violet'};
+function openMagnet(){
+  if(!state.rack.includes(null)){notice('Wait for a free slot.');return;}
+  if(phase||flights.length){
+    magnetQueued=!magnetQueued;
+    if(magnetQueued)hint={text:'Magnet ready after this pull',end:Infinity};
+    else hint=null;
+    return;
+  }
+  if(!state.grid.some(Boolean))return;
+  mode='magnet';hint=null;
+}
+function attract(c){
+  const source=locate(state,c);
+  if(!source)return;
+  mode='';tone(9,.22);
+  pick(source.col,source.row,true);
+}
+function magnetPicker(){
+  targets=[];
+  const colors=[...bottom(state.grid)];
+  const y=rowY-rowStep/2;
+  button(center,y+rowStep*2,361,rowStep*4+6,cream,'#75492b',21);
+  button(342,y+24,30,30);icon('close',342,y+24,.8);
+  register(342,y+24,45,45,closeDialog);
+  label('Pick a bottom color',center,y+26,22,'#355638');
+  const rows=colors.length>5?2:1,cols=Math.ceil(colors.length/rows);
+  const spacing=min(84,330/cols),height=(rowStep*4-48)/rows;
+  colors.forEach((c,i)=>{
+    const count=min(cols,colors.length-Math.floor(i/cols)*cols);
+    const x=center+(i%cols-(count-1)/2)*spacing;
+    const middle=y+46+(Math.floor(i/cols)+.5)*height;
+    const s=min(1,(height-23)/64);
+    spool(x,middle-10,c,s);
+    label(colorNames[c],x,middle+32*s+2,15,ink,null,0,'Fredoka');
+    register(x,middle,spacing-1,height,()=>attract(c));
+  });
+  for(let i=0;i<SIDE;i++){
+    const c=state.grid[state.grid.length-SIDE+i];
+    if(c){
+      const x=clothX+(i+.5)*pitch;
+      rect(x-pitch/2,clothY+size+3,pitch+.2,5,0,yarn[c]);
+
+    }
+  }
+  // Convert the tap to a column once. Adjacent floating point hit boxes
+  // can both reject the exact pixel where two stitches meet.
+  register(center,clothY+size-4,size,38,x=>{
+    const col=min(SIDE-1,max(0,Math.floor((x-clothX)/pitch)));
+    const c=state.grid[state.grid.length-SIDE+col];
+    if(c)attract(c);
+  });
+  register(285,toolY,157,55,closeDialog);
 }
 function dialog(){
   targets=[];
+  if(mode==='magnet'){magnetPicker();return;}
   const album=mode==='album',settings=mode==='settings',win=mode==='won',lost=mode==='stuck';
   const height=album?514:settings?432:win?436:336,y=H/2-height/2;
   rect(0,0,W,H,0,'#201b11a8');
@@ -256,8 +320,7 @@ function dialog(){
     sub('No spool matches the bottom.',107);
     sub('Revive keeps your progress.',134);
     choice('Revive',184,()=>remix(true),true);
-    if(historyList.length)choice('Undo move',244,undo);
-    sub('Restart level',301);register(center,y+301,180,39,()=>start(level));
+    choice('Restart level',252,()=>start(level));
   }else if(win){
     title('All unraveled!');
     wood(95,y+69,200,200,11);
@@ -267,12 +330,12 @@ function dialog(){
     choice('Play again',396,()=>start(level));
   }else if(settings){
     title('Loopy Loom');
-    sub('Tap spools in the top row.',85);
-    sub('Match yarn at the bottom edge',111);
-    sub('to pull out a connected patch.',134);
-    sub('Each number counts down as',164);
-    sub('the spool fills. Zero frees a slot!',187);
-    sub('Waiting spools pull automatically.',214);
+    sub('Tap a top spool to pull matching',82);
+    sub('yarn from the bottom edge.',104);
+    sub('Three of one color merge into one.',135);
+    sub('Shuffle rearranges the supply.',165);
+    sub('Magnet fetches a spool for a',188);
+    sub('bottom color you choose.',210);
     choice('Sound '+(save.sound?'on':'off'),261,()=>{save.sound=!save.sound;persist();},true);
     choice('Restart level',324,()=>start(level));
     choice('Keep playing',385,closeDialog);
@@ -312,7 +375,7 @@ function frame(time){
   scheduled=false;
   const dt=min(.05,(time-then)/1000);then=time;clock+=dt;
   update(dt);draw();
-  if(phase||flights.length||bursts.length||hint)wake();
+  if(phase||flights.length||rearrange||bursts.length||hint)wake();
 }
 function wake(){
   if(!scheduled){scheduled=true;requestAnimationFrame(frame);}
@@ -324,9 +387,10 @@ screenCanvas.addEventListener('pointerdown',e=>{
   if(!chimes&&window.AudioContext)chimes=new AudioContext();
   if(chimes?.state==='suspended')chimes.resume();
   const hit=targets.find(a=>Math.abs(a.x-x)<=a.w/2&&Math.abs(a.y-y)<=a.h/2);
-  if((phase||flights.length)&&Math.abs(y-rowY)>rowStep/2)return;
+  if(!mode&&(phase||flights.length)&&y<rowY-rowStep/2)return;
+  if(phase?.kind==='celebrate'||rearrange)return;
   if(hit){
-    hit.fn();tone(4,.08,.022);
+    hit.fn(x,y);tone(4,.08,.022);
     targets=[];
     // Keep the spool row responsive between animation frames.
     if(!mode)state.lanes.forEach((lane,i)=>{if(lane.length)register(laneX(i),rowY,69,rowStep,()=>pick(i));});
@@ -336,7 +400,9 @@ screenCanvas.addEventListener('pointerdown',e=>{
   wake();
 });
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&chimes)chimes.suspend();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){persist();if(chimes)chimes.suspend();}
+});
 start(save.level,true);
 resize();
 Promise.all([document.fonts.load('24px Lilita'),document.fonts.load('18px Fredoka')]).then(resize);

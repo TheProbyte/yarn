@@ -1,5 +1,5 @@
-// Forty stitches square. Every pixel, including the sky, is removable yarn.
-const SIDE=40;
+// The original 40-square charts are refined to 80-square knitting patterns.
+const SIDE=80;
 const yarn={
   i:'#372924', f:'#137158', g:'#94c83f', a:'#58d4c3', b:'#307eca',
   y:'#ffca34', o:'#f39033', r:'#e94430', w:'#fff0c7', v:'#9557bd'
@@ -8,7 +8,8 @@ const names=['Lily Pad Café','Porcini Peak','Slow Morning','Happy Trails',
   'Fern the Fairy','Moonlit Swim','Little Red Cabin','Field Notes',
   'Golden Hour','Fungi Friends','Campfire Club','Midnight Bloom'];
 
-function pattern(level) {
+function chart40(level) {
+  const SIDE=40;
   const id=level%names.length;
   const grid=Array(SIDE*SIDE).fill('a');
   function put(c,x,y) {
@@ -173,6 +174,42 @@ function pattern(level) {
         const y=x===19?22:26;
         oval('r',x,y,6,4);oval('v',x,y-2,3,6);oval('w',x,y+1,4,3);oval('y',x,y,2);
       }break;
+  }
+  return grid;
+}
+
+// Round corners on the original charts without blurring the dye boundaries.
+// Each of the four new stitches can be unwound independently.
+function pattern(level){
+  const src=chart40(level), out=[];
+  for(let y=0;y<SIDE;y++)for(let x=0;x<SIDE;x++){
+    const i=(y>>1)*40+(x>>1), center=src[i];
+    const a=x%2 ? (x===79?center:src[i+1]) : (x===0?center:src[i-1]);
+    const b=src[i+(y%2?40:-40)]||center;
+    const oppositeX=src[i+(x%2?-1:1)]||center;
+    const oppositeY=src[i+(y%2?-40:40)]||center;
+    out.push(a===b && a!==oppositeX && a!==oppositeY ? a : center);
+  }
+  return out;
+}
+
+// Irregular patches above the frame. A seeded deal stays identical on restart.
+function patchwork(random,colors){
+  const grid=[], seeds=[];
+  for(let y=0;y<96;y+=16){
+    const dyes=shuffle(colors.slice(),random);
+    for(let x=0;x<SIDE;x+=16){
+      seeds.push({x:x+2+random()*12,y:y+2+random()*12,c:dyes[x/16]});
+    }
+  }
+  for(let y=0;y<96;y++)for(let x=0;x<SIDE;x++){
+    let distance=Infinity,color;
+    const u=x+2*Math.sin(y*.29),v=y+2*Math.sin(x*.22);
+    for(const seed of seeds){
+      const d=(seed.x-u)**2+(seed.y-v)**2;
+      if(d<distance){distance=d;color=seed.c;}
+    }
+    grid.push(color);
   }
   return grid;
 }
