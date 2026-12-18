@@ -26,6 +26,29 @@ function tests(){
   assert.equal(limited[0].cells.length,2);
   applyRip(state,limited);
   assert.equal(state.rack[9],null);
+  // A large green patch could use the whole spool on its own. A narrow
+  // patch across the red and yellow gap must still move on the first beat.
+  const pond=Array(VISIBLE).fill('r');
+  const edge=[0,1,2,3,4,5,6,7,77,78].map(x=>VISIBLE-SIDE+x);
+  for(const k of edge){
+    for(let y=0;y<4;y++)pond[k-y*SIDE]='g';
+  }
+  pond[last-20]='y';
+  pond[last-20-SIDE]='g';
+  const greens=left=>({grid:pond.slice(),rack:[spool('g',left)]});
+  const split=greens(12),wave=ripPlan(split)[0];
+  assert.deepEqual(wave.ends,[10,12]);
+  assert.deepEqual(wave.cells.slice(0,10),edge);
+  assert(wave.cells[10]%SIDE<8&&wave.cells[11]%SIDE>=77,
+    'both patches share the two remaining stitches');
+  checkLive(split,[wave]);
+  const small=ripPlan(greens(2))[0];
+  assert.deepEqual(small.roots,edge);
+  assert.equal(small.cells.length,2);
+  assert(small.cells[0]%SIDE<8&&small.cells[1]%SIDE>=77);
+  const all=ripPlan(greens(100))[0];
+  assert.deepEqual(all.ends,[10,20,30,40]);
+  assert(!all.cells.includes(last-20-SIDE),'floating green must wait');
   const simple={grid:Array(SIDE*SIDE).fill(null),rack:[spool('b',2),spool('r',1),spool('b',1)]};
   simple.grid[last]='b';simple.grid[last-SIDE]='r';simple.grid[last-2*SIDE]='b';simple.grid[last-3*SIDE]='b';
   settle(simple);

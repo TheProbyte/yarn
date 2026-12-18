@@ -72,7 +72,7 @@ function beginPull(plans){
   plans.forEach(preparePull);
   const duration=max(...plans.map(p=>p.duration));
   for(const p of plans)p.duration=duration;
-  phase={kind:'pull',plans,t:0,d:duration+.095,beat:-1,
+  phase={kind:'pull',plans,t:0,d:duration+releaseTime,beat:-1,
     magnet:!!plans[0].magnet,source:state.grid.slice(),
     cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
 }
@@ -134,10 +134,15 @@ function update(dt){
       const beat=Math.floor(phase.t/.085);
       if(beat!==phase.beat){
         phase.beat=beat;
-        if(phase.t<phase.d-.095)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
+        if(phase.t<phase.d-releaseTime)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
         for(const p of phase.plans){
-          const k=p.cells[pulled(p)];
-          if(k!==undefined)burst(clothX+(column(k)+.5)*pitch,clothY+max(.5,liveRow(k)-layers()+.5)*pitch,yarn[p.c],1);
+          const stride=max(1,Math.floor(p.streams.length/4));
+          for(let i=beat%stride;i<p.streams.length;i+=stride){
+            const s=p.streams[i];
+            if(p.depth<s.start||p.depth>=s.end)continue;
+            const k=s.first-SIDE*Math.floor(p.depth-s.start);
+            burst(clothX+(s.x+.5)*pitch,clothY+max(.5,liveRow(k)-layers()+.5)*pitch,yarn[p.c],1);
+          }
         }
       }
     }
@@ -178,7 +183,8 @@ function board(){
     const p=plans.find(p=>p.slot===slot);
     const x=sx(slot);
     if(p)rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff4be',2);
-    numbered(sp,x,rackY-3,.53,true,!!p);
+    const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
+    numbered(p?{...sp,left}:sp,x,rackY-3,.53,true,!!p);
   });
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);

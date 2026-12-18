@@ -7,7 +7,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const column=k=>k%SIDE;
 const row=k=>Math.floor(k/SIDE);
 const layers=()=>state.grid.length/SIDE-SIDE;
-const pinchTime=.082;
+const releaseTime=.13;
 function makeRoll(){
   tile=max(6,Math.round(pitch*scale));
   const w=SIDE*tile,h=state.grid.length/SIDE*tile;
@@ -19,14 +19,18 @@ function makeRoll(){
   });
   buffer=offscreen(w,h,1,()=>{});
 }
-function addCut(k,at){
+function addCut(k,p,wave){
   const cuts=phase.cuts[column(k)],y=row(k);
   let i=cuts.length;
   while(i&&cuts[i-1].y<y)i--;
-  cuts.splice(i,0,{y,at});
+  cuts.splice(i,0,{y,p,wave,x:column(k)});
 }
 function compression(cut,time){
-  return smooth(min(1,max(0,(time-cut.at)/pinchTime)));
+  const f=min(1,max(0,cut.p.depth-cut.wave));
+  // A shallow travelling ripple breaks up the straight edge without
+  // delaying the beginning of any column or leaving holes in the roll.
+  if(f===0||f===1)return f;
+  return f+.16*Math.sin(Math.PI*f)**2*Math.sin(cut.x*.4-time*5);
 }
 function liveRow(k){
   const y=row(k);
@@ -59,7 +63,7 @@ function paintStrips(pull,commit=false){
     }
     for(const cut of pull.cuts[x]){
       strip(cut.y+1,base-cut.y-1);
-      const amount=commit?1:compression(cut,pull.t);
+      const amount=commit?Number(cut.p.depth>=cut.wave+1):compression(cut,pull.t);
       offset+=amount;
       strip(cut.y,1,1-amount);
       base=cut.y;
@@ -69,84 +73,166 @@ function paintStrips(pull,commit=false){
   if(commit)[roll,buffer]=[buffer,roll];
   else g.restore();
 }
+// A Magnet can start anywhere. Pull each selected vertical run from its
+// own foot, then use the hidden part of the roll for any shortfall.
+function magnetWaves(p){
+  const visible=[],hidden=[],top=state.grid.length-VISIBLE;
+  const heights=new Uint16Array(state.grid.length);
+  for(const k of p.cells){
+    const waves=k<top?hidden:visible;
+    const depth=k<top&&k+SIDE>=top?0:(heights[k+SIDE]||0);
+    heights[k]=depth+1;
+    (waves[depth]??=[]).push(k);
+  }
+  p.cells=[];p.ends=[];
+  for(const wave of visible.concat(hidden)){
+    p.cells.push(...wave);
+    p.ends.push(p.cells.length);
+  }
+}
+
 function preparePull(p){
-  // Give long jumps between disconnected runs time to retract the thread.
-  const times=[0];
-  for(let i=1;i<p.cells.length;i++){
-    const a=p.cells[i-1],b=p.cells[i];
-    const distance=Math.hypot(column(b)-column(a),row(b)-row(a));
-    times.push(times[i-1]+min(18,distance));
+  if(p.magnet)magnetWaves(p);
+  p.wound=0;
+  p.progress=0;
+  p.nextWave=0;
+  p.flow=0;
+  p.depth=0;
+  p.streams=[];
+  const byColumn=Array(SIDE);
+  let i=0;
+  for(let wave=0;wave<p.ends.length;wave++){
+    for(;i<p.ends[wave];i++){
+      const k=p.cells[i],x=column(k);
+      let stream=byColumn[x];
+      if(!stream||stream.end!==wave||stream.last-SIDE!==k){
+        stream={x,first:k,start:wave,end:wave};
+        p.streams.push(stream);
+        byColumn[x]=stream;
+      }
+      stream.last=k;
+      stream.end++;
+    }
   }
-  times.push(times[times.length-1]+1);
-  p.times=times;p.wound=0;p.progress=0;p.flow=0;
-  p.duration=min(2.6,.055+Math.sqrt(times[times.length-1])*.064);
+  // A nearly full spool can have fewer stitches left than exposed columns.
+  // Show tension along the whole edge even when only part can come away.
+  if(p.roots&&p.roots.length>p.cells.length){
+    for(const k of p.roots){
+      if(!byColumn[column(k)])p.streams.push({x:column(k),first:k,start:0,end:1});
+    }
+  }
+  p.duration=min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
 }
-function pulled(p){return Math.floor(p.progress);}
+function pulled(p){return p.progress;}
 function pullTick(p,t,dt){
+  // All the loops of a wave contract together. Commit whole waves to the
+  // grid, but interpolate the counter and the cloth between them.
   const u=min(1,t/p.duration);
-  const target=(.7*u+.3*smooth(u))*p.times[p.cells.length];
-  let i=pulled(p);
-  while(i<p.cells.length&&p.times[i+1]<=target)i++;
-  p.progress=i===p.cells.length?i:i+(target-p.times[i])/(p.times[i+1]-p.times[i]);
-  // Spread newly removed stitches over this frame, even on slower displays.
-  const first=p.wound,n=i-first;
-  windThrough(state,phase.shifts,p,i,k=>{
-    addCut(k,t-dt*(1-(p.wound-first-.5)/n));
-  });
-  const speed=n/max(.001,dt);
-  p.flow=lerp(p.flow,speed,1-Math.exp(-dt*14));
-}
-function strandWidth(p){
-  // More loops flowing into this reel make a visibly fuller bundle.
-  return 3.2+6.8*(1-Math.exp(-p.flow/240));
-}
-function thread(p){
-  const retract=smooth(min(1,max(0,(phase.t-p.duration)/.095)));
-  const index=min(pulled(p),p.cells.length-1);
-  const f=p.progress-index, k=p.cells[index],next=p.cells[index+1]??k;
-  const jump=p.times[index+1]-p.times[index]>2;
-  const tween=jump?smooth(f):f;
-  const a=sx(p.slot)+Math.sin(clock*26)*5,b=rackY-4;
-  const x=lerp(clothX+(lerp(column(k),column(next),tween)+.5)*pitch,a,retract);
-  const tip=max(.5,lerp(liveRow(k),liveRow(next),tween)+.5-layers());
-  const y=lerp(clothY+tip*pitch,b,retract);
-  const reach=Math.hypot(a-x,b-y);
-  const slack=min(23,reach*.14);
-  const wave=Math.sin(clock*13+p.slot)*slack;
-  // Draw a twisted strand. A small loop straightens at the departing stitch,
-  // while a travelling highlight follows the yarn all the way to the reel.
-  const c=yarn[p.c], lift=jump?Math.sin(f*Math.PI):0;
-  const bend=lerp(1,.4,lift),w=strandWidth(p)*bend;
-  const dx=Math.sign(column(next)-column(k))||1;
-  ctx.save();
-  ctx.globalAlpha=(1-lift*.84)*(1-retract);
-  ctx.beginPath();
-  ctx.moveTo(x,y);
-  ctx.bezierCurveTo(x+dx*(3+4*f),y-4,x-dx*7,y+4,x,y+9);
-  ctx.bezierCurveTo(lerp(x,a,.28)+wave,y+slack+12,lerp(a,x,.18)-wave,b-slack*1.2,a,b);
-  finish(null,shade(c,-.55),w+1.4);
-  finish(null,c,w);
-  ctx.setLineDash([1,2+w*.55]);
-  ctx.lineDashOffset=-clock*87;
-  finish(null,shade(c,.43),w*.69);
-  ctx.setLineDash([]);
-  ctx.translate(-.5,-w*.21);finish(null,'#ffffff6f',w*.2);
-  ctx.restore();
-  if(!jump&&!retract){
-    local(x,y,pitch,()=>{
-      ctx.beginPath();ctx.moveTo(-.42,-.35);
-      ctx.quadraticCurveTo(0,1.3+f,.4,-.45);
-      finish(null,shade(c,.23),.51);
-    },dx*f*.65);
-    sparkle(x,y,4+2*Math.sin(f*Math.PI),cream);
+  p.depth=(.68*u+.32*smooth(u))*p.ends.length;
+  const complete=Math.floor(p.depth);
+  const end=complete?p.ends[complete-1]:0;
+  const next=p.ends[complete]??end;
+  while(p.nextWave<=complete&&p.nextWave<p.ends.length){
+    const wave=p.nextWave++;
+    const start=wave?p.ends[wave-1]:0;
+    for(let i=start;i<p.ends[wave];i++)addCut(p.cells[i],p,wave);
   }
+  windThrough(state,phase.shifts,p,end);
+  const value=lerp(end,next,p.depth-complete);
+  const speed=(value-p.progress)/max(.001,dt);
+  p.flow=lerp(p.flow,speed,1-Math.exp(-dt*14));
+  p.progress=value;
+}
+
+// A falling filament bends toward the reel, with a travelling sideways
+// ripple. Adjacent columns share the wave, but each has its own phase.
+function waterfalls(p){
+  const c=yarn[p.c], reelX=sx(p.slot)+Math.sin(clock*21)*4,reelY=rackY-4;
+  const seconds=p.duration/p.ends.length;
+  const width=3.2+6.8*(1-Math.exp(-p.flow/240));
+  const time=clock*12;
+  const strands=[];
+  for(const stream of p.streams){
+    const age=(p.depth-stream.start)*seconds;
+    const tail=(p.depth-stream.end)*seconds+max(0,phase.t-p.duration);
+    if(age<0||tail>=releaseTime)continue;
+    const x=stream.x;
+    const head=stream.first-SIDE*min(stream.end-stream.start-1,Math.floor(p.depth-stream.start));
+    const y=liveRow(head)+.72-layers();
+    const release=smooth(max(0,tail/releaseTime));
+    const sourceX=clothX+(x+.5)*pitch;
+    const sourceY=clothY+max(.6,min(SIDE-.15,y))*pitch;
+    const a=lerp(sourceX,reelX,release);
+    const b=lerp(sourceY,reelY,release);
+    const strength=(1-release)*(.42+.58*smooth(min(1,age/.075)));
+    const angle=x*.32+p.slot*.8;
+    const length=Math.hypot(a-reelX,b-reelY);
+    const drop=min(31,(reelY-b)*.46);
+    const wobble=6*Math.sin(angle-time)+3*Math.sin(.65*angle-time*1.45);
+    const path=new Path2D();
+    path.moveTo(a,b);
+    // A loose vertical curl turns into the bundle. The wave is measured
+    // from the reel, so ripples line up as the different strands gather.
+    const neckX=lerp(a,reelX,.065)-wobble*.6;
+    const neckY=b+drop+Math.sin(angle*.6-time)*drop*.14;
+    path.bezierCurveTo(a+wobble,b+drop*.53,a-wobble,b+drop*.8,neckX,neckY);
+    const steps=5+Math.ceil(length/18);
+    let px=neckX,py=neckY;
+    for(let j=1;j<steps;j++){
+      const t=j/steps,dist=length*(1-t);
+      const envelope=Math.sin(t*Math.PI)*min(1,length/78);
+      const ripple=Math.sin(.046*dist+time*.78+p.slot);
+      const dx=envelope*(wobble*.52+ripple*min(8,(reelY-b)*.06));
+      const dy=envelope*(ripple*5.4+2.2*Math.sin(angle*.53+time+dist*.025));
+      const tx=lerp(neckX,reelX,t)+dx;
+      const ty=lerp(neckY,reelY,t*.58+t*t*t*.42)+dy;
+      path.quadraticCurveTo(px,py,(px+tx)*.5,(py+ty)*.5);
+      px=tx;py=ty;
+    }
+    path.quadraticCurveTo(px,py,reelX,reelY);
+    strands.push({path,strength,a,b,x,angle,release});
+  }
+  const n=strands.length;
+  if(!n)return;
+  // Outline the whole bundle first, then run highlights along its fibers.
+  const w=max(2.1,width/Math.pow(n,.29));
+  ctx.save();
+  ctx.strokeStyle=shade(c,-.42);
+  for(const s of strands){
+    ctx.globalAlpha=s.strength;
+    ctx.lineWidth=(w+1.3)*s.strength;
+    ctx.stroke(s.path);
+  }
+  const dyes=[shade(c,.18),c,shade(c,-.08),shade(c,.09)];
+  for(const s of strands){
+    ctx.globalAlpha=s.strength;
+    ctx.strokeStyle=dyes[s.x%4];ctx.lineWidth=w*s.strength;
+    ctx.stroke(s.path);
+  }
+  ctx.strokeStyle=shade(c,.66);
+  ctx.setLineDash([2.4,7]);
+  for(const s of strands){
+    ctx.globalAlpha=s.strength*(n>14?.52:.8);
+    ctx.lineDashOffset=-clock*116+s.x*1.7;
+    ctx.lineWidth=max(.8,w*.33);
+    ctx.stroke(s.path);
+  }
+  ctx.setLineDash([]);
+  for(const s of strands){
+    if(s.release>0)continue;
+    ctx.globalAlpha=s.strength;
+    const pulse=Math.sin(s.angle-time);
+    if(pulse>.84&&s.x%2===0) sparkle(s.a,s.b,2.4+pulse*1.6,cream);
+  }
+  ctx.restore();
 }
 function cloth(){
   const plans=phase?.kind==='pull'?phase.plans:[];
   if(plans.length)paintStrips(phase);
   else ctx.drawImage(roll,0,layers()*tile,roll.width,roll.width,clothX,clothY,size,size);
-  header(1-state.remaining/state.grid.length);
-  for(const p of plans)thread(p);
+  const inFlight=plans.reduce((sum,p)=>sum+p.progress-p.wound,0);
+  header(1-(state.remaining-inFlight)/state.grid.length);
+  for(const p of plans)waterfalls(p);
 }
 function merging(group,t){
   const sp=state.rack[group[0]],x=sx(group[0]);

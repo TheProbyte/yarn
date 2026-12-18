@@ -46,7 +46,12 @@ const errors=[];
     assert.deepEqual(await get('state.lanes[0][3]'),refill);
     assert.equal(await get('state.reserve.length'),29);
     await p.touchscreen.tap(195,530);
-    await wait('phase?.kind==="pull" && pulled(phase.plans[0])>50');
+    await wait('phase?.kind==="pull" && phase.plans[0].depth>.1');
+    assert(await get(`phase.plans[0].roots.length===72 &&
+      phase.plans[0].roots.every(k=>phase.cuts[column(k)].some(c=>
+        c.y===row(k)&&c.wave===0&&compression(c,phase.t)>0))`),
+      'all exposed blue columns start contracting in the same wave');
+    await wait('phase?.kind==="pull" && phase.plans[0].wound>=72');
     assert(await get('state.remaining<14080 && state.remaining>14080-225'));
     assert(await get('phase.cuts.some(l=>l.some(c=>compression(c,phase.t)>0))'),
       'the fabric moves while the spool is still winding');
@@ -60,24 +65,24 @@ const errors=[];
     await tap(34,34);
     await shot('settings');
     await tap(195,530);
-    // Two cream spools stay separate. Only the third triggers a merge.
-    await fast([0,1,1,3,3,3,3]);
-    await idle();
-    assert.equal(await get('state.rack.filter(Boolean).length'),7);
-    const sum=await get("state.rack.filter(s=>s?.c==='w').reduce((n,s)=>n+s.left,0)+state.lanes[3][0].left");
+    // Two green spools stay separate. Only the third triggers a merge.
+    for(const col of [1,1,1,4,4])await top(col);
+    assert.equal(await get('state.rack.filter(Boolean).length'),5);
+    const sum=await get("state.rack.filter(s=>s?.c==='g').reduce((n,s)=>n+s.left,0)+state.lanes[3][0].left");
     await fast([3]);
     await wait('phase?.kind==="merge" && phase.t>.08');
     await shot('merge');
     await idle();
-    assert.equal(await get('state.rack.filter(Boolean).length'),6);
-    assert.equal(await get("state.rack.find(s=>s?.c==='w').left"),sum);
+    assert.equal(await get('state.rack.filter(Boolean).length'),4);
+    assert.equal(await get("state.rack.find(s=>s?.c==='g').left"),sum);
     await restart();
-    await fast([0,3,3,1,1,3,3,3,3,3]);
+    for(const col of [4,1,4,1,4,3,4,4,4,4])await top(col);
     await wait("mode==='stuck'");
     assert.equal(await get('state.rack.filter(Boolean).length'),10);
     await shot('stuck');
+    const remaining=await get('state.remaining');
     await tap(195,438);
-    assert.equal(await get('state.remaining'),14080);
+    assert.equal(await get('state.remaining'),remaining);
     assert.equal(await get('state.rack.filter(Boolean).length'),0);
     const supply=await get('state.lanes'),reserve=await get('state.reserve');
     await tap(105,805);

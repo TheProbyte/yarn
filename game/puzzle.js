@@ -80,34 +80,67 @@ function mix(state,rescue=false,random=Math.random){
   state.lanes=spread(deck);
 }
 
-// Only the visible bottom-connected region can be pulled. Hidden stitches
-// enter the frame when their column drops, even if they share a dye.
+// If only part of a wave fits on the spool, distribute that last pull
+// across the runs. Give each separate run a turn before filling wider ones.
+function fitWave(front,room){
+  if(front.length<=room)return front;
+  const runs=[];
+  for(const k of front){
+    const last=runs[runs.length-1];
+    if(last&&last.start+last.length===k&&k%SIDE!==0)last.length++;
+    else runs.push({start:k,length:1,count:0});
+  }
+  if(room<runs.length){
+    return Array.from({length:room},(_,i)=>{
+      const r=runs[Math.floor((i+.5)*runs.length/room)];
+      return r.start+Math.floor(r.length/2);
+    });
+  }
+  for(const r of runs)r.count=1;
+  for(let n=runs.length;n<room;n++){
+    const widest=runs.reduce((a,b)=>a.length/a.count>=b.length/b.count?a:b);
+    widest.count++;
+  }
+  return runs.flatMap(r=>Array.from({length:r.count},(_,i)=>
+    r.start+Math.floor((i+.5)*r.length/r.count)));
+}
+
+// Each pass expands one stitch from ALL exposed edges. The wave boundaries
+// stay with the plan so the renderer can pull the whole front in unison.
 function ripPlan({grid,rack}){
   const plans=[],used=new Set(),seen=new Uint8Array(grid.length);
   const top=grid.length-VISIBLE;
   rack.forEach((spool,slot)=>{
     if(!spool||used.has(spool.c))return;
-    const c=spool.c,cells=[];
+    const c=spool.c,cells=[],ends=[];
     used.add(c);
-    for(let start=grid.length-SIDE;start<grid.length&&cells.length<spool.left;start++){
-      if(grid[start]!==c||seen[start])continue;
-      const stack=[start];
-      while(stack.length&&cells.length<spool.left){
-        const k=stack.pop();
-        if(seen[k]||grid[k]!==c)continue;
-        seen[k]=1;cells.push(k);
-        const x=k%SIDE;
-        if(k>=top+SIDE)stack.push(k-SIDE);
-        if(k+SIDE<grid.length)stack.push(k+SIDE);
-        if(x>0)stack.push(k-1);
-        if(x<SIDE-1)stack.push(k+1);
-      }
+    let front=[];
+    for(let k=grid.length-SIDE;k<grid.length;k++){
+      if(grid[k]===c){front.push(k);seen[k]=1;}
     }
-    if(cells.length)plans.push({c,slot,cells});
+    if(!front.length)return;
+    const roots=front;
+    while(front.length&&cells.length<spool.left){
+      front.sort((a,b)=>a-b);
+      const wave=fitWave(front,spool.left-cells.length);
+      cells.push(...wave);
+      ends.push(cells.length);
+      const next=[];
+      function visit(k){
+        if(!seen[k]&&grid[k]===c){seen[k]=1;next.push(k);}
+      }
+      for(const k of wave){
+        if(k>=top+SIDE)visit(k-SIDE);
+        if(k+SIDE<grid.length)visit(k+SIDE);
+        if(k%SIDE)visit(k-1);
+        if(k%SIDE<SIDE-1)visit(k+1);
+      }
+      front=next;
+    }
+    plans.push({slot,c,cells,ends,roots});
   });
   return plans;
 }
-
 // A plan lists stitch identities in the original roll. As each stitch comes
 // out, every original stitch above it in the same column moves down one row.
 // Keeping that translation lets multiple strands share a moving column.
