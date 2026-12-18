@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Loopy" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#ffdae4</item>
+        <item name="android:statusBarColor">#ffdae4</item>
+        <item name="android:navigationBarColor">#ffbfd4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
