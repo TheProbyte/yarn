@@ -68,7 +68,7 @@ function tone(note=0,duration=.12,volume=.05,delay=0){
   o.connect(g);g.connect(chimes.destination);o.start(t);o.stop(t+duration);
 }
 function burst(x,y,color,n=10){
-  for(let i=0;i<n;i++)bursts.push({x,y,c:i%2?color:cream,dx:(Math.random()-.5)*136,dy:-20-Math.random()*92,t:0,r:2+Math.random()*5});
+  for(let i=0;i<Math.ceil(n/6);i++)bursts.push({x,y,c:i%2?color:cream,dx:(Math.random()-.5)*136,dy:-20-Math.random()*92,t:0,r:1+Math.random()*1.8});
 }
 let rearrange=null, magnetQueued=false;
 function notice(text){hint={text,end:clock+1.6};}
@@ -152,15 +152,6 @@ function update(dt){
       if(beat!==phase.beat){
         phase.beat=beat;
         if(phase.t<phase.d-releaseTime)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
-        for(const p of phase.plans){
-          const stride=max(1,Math.floor(p.streams.length/4));
-          for(let i=beat%stride;i<p.streams.length;i+=stride){
-            const s=p.streams[i];
-            if(p.depth<s.start||p.depth>=s.end)continue;
-            const k=s.first-SIDE*Math.floor(p.depth-s.start);
-            burst(clothX+(s.x+.5)*pitch,clothY+max(.5,liveRow(k)-layers()+.5)*pitch,yarn[p.c],1);
-          }
-        }
       }
     }
     if(phase.kind==='merge'&&!phase.popped&&phase.t>=phase.d*.72){
@@ -190,7 +181,7 @@ function header(progress){
   if(progress>0)rect(x+1,49,134*progress,11,5,grad(0,49,0,60,'#ffdf5b','#e99827'));
   label(Math.floor(progress*100)+'%',center,54.5,11.5,cream,'#664122',2.6,'Fredoka');
   register(34,34,56,55,()=>mode='settings');
-  register(356,34,56,55,()=>mode='album');
+  register(356,34,56,55,()=>{page=Math.floor((level%names.length)/12);mode='album';});
 }
 function board(){
   const plans=phase?.kind==='pull'?phase.plans:[];
@@ -350,9 +341,18 @@ function dialog(){
     choice('Keep playing',385,closeDialog);
   }else if(album){
     title('Field journal');
-    sub('Replay a finished picture',82);
-    for(let i=0;i<names.length;i++){
-      const x=93+i%3*102,Y=y+146+Math.floor(i/3)*96;
+    const pages=Math.ceil(names.length/12);
+    sub('Page '+(page+1)+' of '+pages,82);
+    for(const dir of [-1,1]){
+      const x=center+dir*107;
+      button(x,y+80,61,32);
+      label(dir<0?'Prev':'Next',x,y+80,16,ink);
+      register(x,y+80,73,42,()=>{page=(page+pages+dir)%pages;});
+    }
+    for(let j=0;j<12;j++){
+      const i=page*12+j;
+      if(i>=names.length)break;
+      const x=93+j%3*102,Y=y+146+Math.floor(j/3)*96;
       const open=save.unlocked>i;
       button(x,Y,82,82,open?'#fffdf2':'#ebd6a6','#a67945',12);
       if(open){
@@ -371,12 +371,12 @@ function dialog(){
     choice('Cancel',245,closeDialog);
   }
 }
-let pendingLevel;
+let pendingLevel,page=0;
 function closeDialog(){mode='';}
 function draw(){
   targets=[];ctx.drawImage(background,0,0,W,H);
   cloth();board();
-  for(const b of bursts){ctx.globalAlpha=1-b.t/.65;sparkle(b.x,b.y,b.r,b.c);}
+  for(const b of bursts){ctx.globalAlpha=.26*(1-b.t/.48);sparkle(b.x,b.y,b.r,b.c);}
   ctx.globalAlpha=1;
   if(mode)dialog();
 }

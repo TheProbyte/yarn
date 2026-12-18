@@ -117,6 +117,8 @@ function tests(){
     }
     assert(Object.values(totals).every(n=>n===0),'Every stitch has a matching spool');
   }
+  assert.equal(names.length,112);
+  assert.equal(new Set(names.map((_,i)=>pattern(i).join(''))).size,112);
   const samples=240;
   let rescues=0,merges=0,magnets=0;
   for(let level=0;level<samples;level++){

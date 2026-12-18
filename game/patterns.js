@@ -8,6 +8,11 @@ const names=['Lily Pad Café','Porcini Peak','Slow Morning','Happy Trails',
   'Fern the Fairy','Moonlit Swim','Little Red Cabin','Field Notes',
   'Golden Hour','Fungi Friends','Campfire Club','Midnight Bloom'];
 
+const visitors='Bunny Tabby Butterfly Cocoa Bear UFO Bee Apple Owl Cactus Penguin Balloon Pumpkin Snail Blossom Duck Pixie Sailboat Puppy Fireflies'.split(' ');
+for(const place of ['Alpine','Moonlit','Autumn','Seaside','Snowy']){
+  for(const visitor of visitors)names.push(place+' '+visitor);
+}
+
 function chart40(level) {
   const SIDE=40;
   const id=level%names.length;
@@ -102,6 +107,105 @@ function chart40(level) {
     box('b',0,0,40,40);oval('y',28,9,7);oval('b',31,7,6);
     for(const [x,y] of [[5,5],[16,11],[34,18],[3,19]])star(x,y,'w');
     box('v',0,21,40,14);
+  }
+  // Each collection pairs a different landscape with the twenty visitors.
+  if(id>=12){
+    const scene=Math.floor((id-12)/20),who=(id-12)%20;
+    const x=16+(who*3+scene*5)%9,y=22+(who+scene)%3;
+    const dye='rovyb'[(scene+who)%5],side=x<20?34:5;
+    switch(scene){
+      case 0:
+        sun(32,7);cloud(8,8);peaks(15,10);meadow();
+        pine(side,30,18);daisy(8,34);daisy(30,36,'r');break;
+      case 1:
+        grid.fill('b');oval('w',8,7,5);oval('b',10,5,4);
+        for(const i of [2,14,21,29,37])star(i,3+(i*7+who)%11);
+        for(let i=0;i<45;i+=7)pine(i,32,12+i%10,'i');
+        pond();oval('g',x,32,14,3);daisy(side,35,'v');break;
+      case 2:
+        grid.fill('y');sun(7,6);cloud(29,7);
+        for(const i of [2,37]){
+          box('i',i-1,5,3,28);
+          for(const j of [4,11,17])oval(j===11?'o':'r',i,j,7,5);
+        }
+        box('o',0,30,40,10);oval('y',x,32,14,3);
+        shroom(side,29,5);line('i',3,37,9,36);break;
+      case 3:
+        grid.fill('v');oval('o',20,14,12);oval('y',20,15,9);
+        cloud(4,10);cloud(36,7);box('b',0,20,40,20);
+        for(let i=0;i<16;i++)box(i%2?'w':'a',(i*13+who)%39,21+i,5,1);
+        oval('w',x,34,21,5);star(side,36,'r');break;
+      case 4:
+        grid.fill('b');cloud(13,5);peaks(33,5,'a');peaks(7,11,'v');
+        pine(side,32,23);oval('w',20,38,36,11);
+        for(let i=1;i<40;i+=5)oval('w',i,(i*11+who)%24,1);
+        box('a',x-10,33,21,1);break;
+    }
+    function disk(c,u,v,w,h=w){oval('i',u,v,w+1,h+1);oval(c,u,v,w,h);}
+    function face(c){disk(c,x,y,10,8);smile(x,y,4);}
+    function ears(c,tall){
+      for(const d of [-1,1]){
+        disk(c,x+d*6,y-7,3,tall);
+        oval('o',x+d*6,y-8,1,tall-2);
+      }
+    }
+    function stripes(c){for(let i=-1;i<=1;i++)box(c,x+i*3,y-7,1,4);}
+    function wings(c){
+      for(const d of [-1,1]){
+        disk(c,x+d*7,y-5,6,7);disk(dye,x+d*6,y+5,5);
+        oval('w',x+d*9,y-6,2);oval('y',x+d*6,y+5,2);
+      }
+    }
+    switch(who){
+      case 0: ears('w',8);face('w');daisy(x+7,y-8,dye);break;
+      case 1: ears('o',4);face('o');stripes('i');
+        for(const d of [-1,1])for(const j of [1,3])line('i',x+7*d,y+j,x+13*d,y+j*2-3);break;
+      case 2: wings('v');disk('i',x,y,1,8);
+        for(const d of [-1,1])line('i',x,y-6,x+d*3,y-13);break;
+      case 3: disk('w',x,y+8,12,2);disk(dye,x+9,y,5);disk('w',x+9,y,3);
+        box('i',x-10,y-6,20,14);box('w',x-9,y-5,18,12);
+        disk('o',x,y-6,9,2);smile(x,y+1,4);
+        for(let j=0;j<7;j++)box('w',x+Math.round(Math.sin(j)),y-15+j,2,1);break;
+      case 4: ears('o',3);face('o');oval('w',x,y+4,4,3);oval('i',x,y+2,2,1);break;
+      case 5: disk('w',x,y+7,4,3);disk('w',x,y+1,9,6);
+        disk(dye,x,y-4,12,6);box('y',x-11,y-3,23,2);smile(x,y+2,4);break;
+      case 6: for(const d of [-1,1])disk('w',x+d*4,y-7,4,6);
+        face('y');stripes('i');box('i',x-6,y+5,13,1);break;
+      case 7: disk('r',x-4,y,7,9);disk('r',x+4,y,7,9);oval('r',x,y,7);
+        line('i',x,y-6,x+2,y-13);disk('g',x+6,y-11,4,2);smile(x,y,4);break;
+      case 8: disk('o',x,y,9,10);
+        for(const d of [-1,1]){disk('w',x+4*d,y-2,4);oval('i',x+4*d,y-2,2);}
+        oval('y',x,y+2,2);box('w',x-3,y+6,7,1);break;
+      case 9: disk('g',x,y,5,11);
+        for(const d of [-1,1]){disk('g',x+d*8,y-2,2,5);box('g',x+d*6-2,y,5,2);}
+        box('i',x-7,y+3,15,8);box('o',x-6,y+4,13,6);daisy(x,y-11,dye);smile(x,y-3,2);break;
+      case 10: disk('w',x,y,11,10);disk('w',x,y-9,2);
+        for(const d of [-1,1])disk('i',x+5*d,y-2,3,4);
+        oval('o',x,y+2,2,1);box(dye,x-9,y+6,19,2);break;
+      case 11: disk(dye,x,y-5,10,10);oval('w',x,y-5,4,10);
+        for(const d of [-1,1])line('i',x+d*6,y+3,x+d*3,y+8);
+        box('i',x-4,y+7,9,5);box('o',x-3,y+8,7,3);break;
+      case 12: disk('o',x,y,12,8);disk('y',x,y,8,9);disk('o',x,y,4,9);
+        box('f',x-1,y-13,3,5);oval('g',x+4,y-11,4,2);smile(x,y,5);break;
+      case 13: disk('y',x,y+6,12,4);disk('y',x+9,y,4,7);
+        disk(dye,x-3,y-1,8);disk('w',x-3,y-1,5);disk(dye,x-3,y-1,2);
+        for(const d of [7,11]){box('i',x+d,y-10,1,8);disk('w',x+d,y-10,1);}break;
+      case 14: for(let i=0;i<8;i++)disk(dye,x+Math.round(9*Math.cos(i*Math.PI/4)),y+Math.round(9*Math.sin(i*Math.PI/4)),4);
+        disk('y',x,y,7);smile(x,y,3);break;
+      case 15: disk('w',x,y+5,11,5);disk('w',x-3,y-4,7);
+        disk('o',x-10,y-3,4,2);oval('i',x-4,y-5,1,2);disk(dye,x+4,y+4,5,3);break;
+      case 16: wings('a');disk('w',x,y+6,5);disk('w',x,y-3,7);
+        cap(x,y-8,7,dye);smile(x,y-3,3);break;
+      case 17: for(let i=0;i<7;i++)box('i',x-12+i,y+3+i,25-2*i,1);
+        box('o',x-8,y+4,17,3);box('i',x,y-13,1,17);
+        for(let i=0;i<12;i++){box('w',x-i,y-10+i,i,1);box(dye,x+1,y-10+i,i,1);}break;
+      case 18: ears('w',4);face('w');oval('i',x-4,y,3,4);put('w',x-4,y-1);
+        disk('r',x,y+5,2,3);oval('i',x,y+2,2,1);break;
+      case 19: disk('a',x,y+1,8,9);box('i',x-6,y-10,13,4);
+        box('o',x-5,y-9,11,2);star(x,y,'y');star(x+3,y+5,'w');
+        box('w',x-6,y-3,1,5);star(x-10,y-10);break;
+    }
+    return grid;
   }
   switch(id){
     case 0:

@@ -9,12 +9,22 @@ const row=k=>Math.floor(k/SIDE);
 const layers=()=>state.grid.length/SIDE-SIDE;
 const launchTime=.32,releaseTime=.13;
 function makeRoll(){
-  tile=max(6,Math.round(pitch*scale));
+  tile=2*max(4,Math.round(pitch*scale/2));
   const w=SIDE*tile,h=state.grid.length/SIDE*tile;
   const source=phase?.source||state.grid;
   roll=offscreen(w,h,1,()=>{
     source.forEach((c,k)=>{
-      if(c)ctx.drawImage(stitch(c),column(k)*tile,row(k)*tile,tile,tile);
+      if(!c)return;
+      // Four fine loops per game cell. Round diagonal joins without
+      // blending the dyes or changing the capacity of a saved puzzle.
+      const x=column(k),y=row(k),d=tile/2;
+      const l=x&&source[k-1]||c,r=x<SIDE-1&&source[k+1]||c;
+      const u=source[k-SIDE]||c,b=source[k+SIDE]||c;
+      const turn=l!==r&&u!==b;
+      for(let j=0;j<2;j++)for(let i=0;i<2;i++){
+        const side=i?r:l;
+        ctx.drawImage(stitch(turn&&side===(j?b:u)?side:c),x*tile+i*d,y*tile+j*d,d,d);
+      }
     });
   });
   buffer=offscreen(w,h,1,()=>{});
@@ -26,11 +36,7 @@ function addCut(k,p,wave){
   cuts.splice(i,0,{y,p,wave,x:column(k)});
 }
 function compression(cut,time){
-  const f=min(1,max(0,cut.p.depth-cut.wave));
-  // A shallow travelling ripple breaks up the straight edge without
-  // delaying the beginning of any column or leaving holes in the roll.
-  if(f===0||f===1)return f;
-  return f+.16*Math.sin(Math.PI*f)**2*Math.sin(cut.x*.4-time*5);
+  return min(1,max(0,cut.p.depth-cut.wave));
 }
 function liveRow(k){
   const y=row(k);
@@ -93,6 +99,15 @@ function magnetWaves(p){
 
 function preparePull(p){
   if(p.magnet)magnetWaves(p);
+  else{
+    // Connectivity selects the yarn. Wind it in horizontal layers,
+    // independent of the path used to find the connected component.
+    p.cells.sort((a,b)=>b-a);
+    p.ends=[];
+    for(let i=0;i<p.cells.length;i++){
+      if(row(p.cells[i])!==row(p.cells[i+1]))p.ends.push(i+1);
+    }
+  }
   p.wound=0;
   p.progress=0;
   p.nextWave=0;
@@ -121,7 +136,7 @@ function preparePull(p){
       if(!byColumn[column(k)])p.streams.push({x:column(k),first:k,start:0,end:1});
     }
   }
-  p.duration=2*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
+  p.duration=2/.75*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
 }
 function pullTick(p,t,dt){
   // All the loops of a wave contract together. Commit whole waves to the
@@ -151,7 +166,7 @@ function waterfalls(p){
   if(!travel)return;
   const c=yarn[p.c], targetX=sx(p.slot)+Math.sin(clock*21)*4,targetY=rackY-4;
   const seconds=p.duration/p.ends.length;
-  const width=3.2+6.8*(1-Math.exp(-p.flow/120));
+  const width=3.2+6.8*(1-Math.exp(-p.flow/90));
   const time=clock*12;
   const strands=[];
   for(const stream of p.streams){
@@ -160,7 +175,7 @@ function waterfalls(p){
     if(age<0||tail>=releaseTime)continue;
     const x=stream.x;
     const head=stream.first-SIDE*min(stream.end-stream.start-1,Math.floor(p.depth-stream.start));
-    const y=liveRow(head)+.72-layers();
+    const y=p.magnet?liveRow(head)+.72-layers():SIDE-.28;
     const release=smooth(max(0,tail/releaseTime));
     const sourceX=clothX+(x+.5)*pitch;
     const sourceY=clothY+max(.6,min(SIDE-.15,y))*pitch;
@@ -216,18 +231,12 @@ function waterfalls(p){
   ctx.strokeStyle=shade(c,.66);
   ctx.setLineDash([2.4,7]);
   for(const s of strands){
-    ctx.globalAlpha=s.strength*(n>14?.52:.8);
+    ctx.globalAlpha=s.strength*(n>14?.22:.36);
     ctx.lineDashOffset=-clock*116+s.x*1.7;
     ctx.lineWidth=max(.8,w*.33);
     ctx.stroke(s.path);
   }
   ctx.setLineDash([]);
-  for(const s of strands){
-    if(s.release>0||travel<1)continue;
-    ctx.globalAlpha=s.strength;
-    const pulse=Math.sin(s.angle-time);
-    if(pulse>.84&&s.x%2===0) sparkle(s.a,s.b,2.4+pulse*1.6,cream);
-  }
   ctx.restore();
 }
 function cloth(){
