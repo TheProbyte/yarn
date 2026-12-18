@@ -46,6 +46,8 @@ const errors=[];
     assert.deepEqual(await get('state.lanes[0][3]'),refill);
     assert.equal(await get('state.reserve.length'),29);
     await p.touchscreen.tap(195,530);
+    await wait('phase?.kind==="pull" && phase.t<0');
+    assert(await get('state.remaining===14080 && phase.plans[0].progress===0 && state.rack.length===7'));
     await wait('phase?.kind==="pull" && phase.plans[0].depth>.1');
     assert(await get(`phase.plans[0].roots.length===72 &&
       phase.plans[0].roots.every(k=>phase.cuts[column(k)].some(c=>
@@ -76,9 +78,9 @@ const errors=[];
     assert.equal(await get('state.rack.filter(Boolean).length'),4);
     assert.equal(await get("state.rack.find(s=>s?.c==='g').left"),sum);
     await restart();
-    for(const col of [4,1,4,1,4,3,4,4,4,4])await top(col);
+    for(const col of [4,1,4,1,4,3,4])await top(col);
     await wait("mode==='stuck'");
-    assert.equal(await get('state.rack.filter(Boolean).length'),10);
+    assert.equal(await get('state.rack.filter(Boolean).length'),7);
     await shot('stuck');
     const remaining=await get('state.remaining');
     await tap(195,438);
@@ -104,7 +106,7 @@ const errors=[];
     await tap(285,805);
     assert.equal(await get("mode"),'');
     await tap(285,805);
-    await p.touchscreen.tap(33,448);
+    await p.touchscreen.tap(42,448);
     await wait("phase?.magnet && state.remaining<14040");
     await shot('magnet-pull');
     await idle();
@@ -115,7 +117,13 @@ const errors=[];
     assert.equal(await get('mode'),'');
     await restart();
     for(let i=0;i<50;i++){
-      await top([2,0,3,1,4][i%5]);
+      await fast([[2,0,3,1,4][i%5]]);
+      // Step through long cascades without waiting several minutes in real time.
+      await p.evaluate(()=>{
+        for(let j=0;j<5000&&(phase||flights.length);j++)update(.05);
+        draw();
+      });
+      await idle();
       if(i===19)await shot('half');
       if(i===34)await shot('patches');
     }

@@ -10,19 +10,19 @@ Unravel 12 knitted woodland scenes, from a frog on a lily pad to a mountain sunr
 
 Use Android 8 or newer with an up-to-date Android System WebView. Open the APK from Downloads. If Android prompts you, allow your browser or file manager to install this app. You can turn that permission off again after installation.
 
-Version 5 uses the same signing certificate as earlier builds. Choose **Update** to keep your puzzle from version 3 or 4, unlocked pictures and sound preference.
+Version 6 uses the same signing certificate as earlier builds. Choose **Update** to keep your saved puzzle from versions 3–5, unlocked pictures and sound preference. Any spools beyond the seven new tray slots return to the supply with their remaining yarn counts.
 
 The APK is a locally signed build for direct installation. It requests no Android permissions. All artwork, sound generation, game logic and fonts run on the phone. There are no ads, purchases, account requirements or analytics. Clearing app data or uninstalling removes local progress.
 
 ## Play
 
-- Tap any of the five top spools. A new one slides into the bottom of that column until the reserve runs out. Each level has 50 spools, with 20 on display and 30 in reserve.
-- The ten slots above the supply hold spools that automatically wind matching yarn connected to the bottom edge. Stitches must share a side. Try the middle blue spool first to pull the pond apart.
-- Each stitch fills two units. The number counts down to zero, then the spool leaves. Every matching patch along the bottom starts pulling at once. The stitches above slide down as the loose strands ripple into one bundle. If only part of a row fits, the spool shares its remaining space across the patches.
+- Tap any of the five top spools. A new one slides into the bottom of that column until the reserve runs out. Each level starts with 20 spools on display and at least 30 in reserve. Some deals split yarn into smaller spools to keep a solution available with seven slots.
+- The seven slots above the supply hold spools that automatically wind matching yarn connected to the bottom edge. Stitches must share a side. Try the middle blue spool first to pull the pond apart.
+- Loose ends shoot from the picture to the spool before the countdown begins. Winding takes twice as long as in version 5. Each stitch fills two units. The number counts down to zero, then the spool leaves. Every matching patch along the bottom starts pulling at once. The stitches above slide down as the loose strands ripple into one bundle. If only part of a row fits, the spool shares its remaining space across the patches.
 - Three spools of the same color in the tray merge into one. Their remaining numbers add up and two slots open. You can keep tapping while the yarn winds.
 - **Shuffle** rearranges the spools on display.
-- **Magnet** lets you tap a spool already in the ten-slot tray. It fills that spool from matching stitches anywhere in the picture, then frees its slot. If the picture has too little of that color, the remaining yarn comes from the roll above the frame.
-- If all ten slots are full and nothing can pull or merge, **Revive** returns the waiting spools to the supply. The fabric and spool counts keep their progress.
+- **Magnet** lets you tap a spool already in the seven-slot tray. It fills that spool from matching stitches anywhere in the picture, then frees its slot. If the picture has too little of that color, the remaining yarn comes from the roll above the frame.
+- If all seven slots are full and nothing can pull or merge, **Revive** returns the waiting spools to the supply. The fabric and spool counts keep their progress.
 
 ## Build and test
 

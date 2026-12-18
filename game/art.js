@@ -249,8 +249,8 @@ function landscape(){
   wood(6,rackY-27,378,54,17);
   for(let j=0;j<CAPACITY;j++){
     const x=sx(j);
-    rect(x-16,rackY-19,32,41,14,'#ffd792');
-    rect(x-16,rackY-20,32,40,14,grad(0,rackY-20,0,rackY+20,'#563521','#956237','#b88148'),'#78411d',1.3);
+    rect(x-21,rackY-21,42,45,14,'#ffd792');
+    rect(x-21,rackY-22,42,44,14,grad(0,rackY-20,0,rackY+20,'#563521','#956237','#b88148'),'#78411d',1.3);
     oval(x,rackY,9,11,'#6c43254d');dot(x-2,rackY-2,2,'#e6ac6355');
   }
   const y=rowY-rowStep/2-6,h=4*rowStep+12;

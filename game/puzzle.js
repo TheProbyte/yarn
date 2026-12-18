@@ -1,4 +1,4 @@
-const CAPACITY=10, TOTAL=50, UNITS=2, VISIBLE=SIDE*SIDE;
+const CAPACITY=7, TOTAL=50, UNITS=2, VISIBLE=SIDE*SIDE;
 function randomSource(seed){
   return ()=> ((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 }
@@ -210,7 +210,7 @@ function puzzle(level){
   shuffle(deck,random);
   const trial={grid:grid.slice(),rack:Array(CAPACITY).fill(null)};
   const order=route(level),lanes=spread([]),reserve=[];
-  for(let i=0;i<TOTAL;i++){
+  for(let i=0;deck.length;i++){
     const edge=bottom(trial.grid);
     const occupied=trial.rack.filter(Boolean);
     const desired=level===0?'brgyf'[i]:null;
@@ -224,8 +224,23 @@ function puzzle(level){
     const sp=deck.splice(j,1)[0];
     if(i<20)lanes[order[i%5]].push(sp);
     else reserve.push(sp);
-    trial.rack[trial.rack.indexOf(null)]={...sp};
+    const slot=trial.rack.indexOf(null);
+    trial.rack[slot]={...sp};
     settle(trial);
+    // The last free slot always draws an exposed color. If it would
+    // stay parked, size it to this pull and deal its surplus later.
+    if(trial.rack.every(Boolean)){
+      let extra=trial.rack[slot].left;
+      sp.left=sp.size-=extra;
+      trial.rack[slot]=null;
+      for(const future of deck){
+        if(future.c!==sp.c)continue;
+        const add=Math.min(extra,400-future.size);
+        future.left=future.size+=add;
+        extra-=add;
+      }
+      if(extra)deck.push({c:sp.c,size:extra,left:extra});
+    }
   }
   return {grid,lanes,reserve,rack:Array(CAPACITY).fill(null)};
 }

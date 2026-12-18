@@ -121,16 +121,16 @@ function tests(){
   let rescues=0,merges=0,magnets=0;
   for(let level=0;level<samples;level++){
     const initial=puzzle(level);
-    assert.equal(initial.rack.length,10);
+    assert.equal(initial.rack.length,7);
     assert(initial.lanes.length===5&&initial.lanes.every(l=>l.length===4));
-    assert.equal(initial.reserve.length,30);
+    assert(initial.reserve.length>=30);
     assert.equal(initial.grid.length,14080);
     assert.equal(initial.grid.slice(-VISIBLE).join(''),pattern(level).join(''));
     assert(initial.grid.every(c=>yarn[c]));
     assert([...initial.lanes.flat(),...initial.reserve].every(sp=>sp.size*UNITS<=800));
     balance(initial);
     const clean=JSON.parse(JSON.stringify(initial)),order=route(level);
-    for(let i=0;i<TOTAL;i++){
+    for(let i=0;i<20+initial.reserve.length;i++){
       assert(take(clean,order[i%5])>=0,'No-assist route at level '+level);
       if(i<30)assert(clean.lanes.every(l=>l.length===4));
       settle(clean);

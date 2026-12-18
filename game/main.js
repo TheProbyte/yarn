@@ -11,7 +11,7 @@ try {
 let level,state,mode='',targets=[],hint=null,bursts=[],chimes;
 let phase=null,flights=[],clothX,clothY,size,rackY,rowY,rowStep,toolY,background,pitch;
 let then=0,clock=0,scheduled=false;
-const center=195,sx=i=>33+i*36,laneX=i=>55+70*i;
+const center=195,sx=i=>center+(i-(CAPACITY-1)/2)*51,laneX=i=>55+70*i;
 const rowPos=i=>rowY+i*rowStep;
 const ease=t=>1-(1-t)**3;
 function persist(){
@@ -20,6 +20,23 @@ function persist(){
 }
 function start(n,resume=false){
   level=n;state=resume&&save.state?save.state:puzzle(n);
+  if(state.rack.length>CAPACITY){
+    // Keep an active Magnet target even if it occupied an old outer slot.
+    const selected=state.rack[state.magnetSlot];
+    const held=state.rack.filter(Boolean);
+    if(selected){
+      held.splice(held.indexOf(selected),1);
+      held.unshift(selected);
+      state.magnetSlot=0;
+    }
+    const extra=held.splice(CAPACITY);
+    state.rack=held.concat(Array(CAPACITY-held.length).fill(null));
+    for(const sp of extra){
+      const lane=state.lanes.find(l=>l.length<4);
+      if(lane)lane.push(sp);
+      else state.reserve.unshift(sp);
+    }
+  }
   state.remaining=state.grid.filter(Boolean).length;
   rearrange=null;magnetQueued=false;
   flights=[];phase=null;hint=null;bursts=[];mode='';
@@ -72,7 +89,7 @@ function beginPull(plans){
   plans.forEach(preparePull);
   const duration=max(...plans.map(p=>p.duration));
   for(const p of plans)p.duration=duration;
-  phase={kind:'pull',plans,t:0,d:duration+releaseTime,beat:-1,
+  phase={kind:'pull',plans,t:-launchTime,d:duration+releaseTime,beat:-1,
     magnet:!!plans[0].magnet,source:state.grid.slice(),
     cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
 }
@@ -126,7 +143,7 @@ function update(dt){
   if(landing&&!flights.length)advance();
   if(phase){
     phase.t+=dt;
-    if(phase.kind==='pull'){
+    if(phase.kind==='pull'&&phase.t>=0){
       for(const p of phase.plans){
         pullTick(p,phase.t,dt);
         if(p.wound===p.cells.length&&p.magnet)delete state.magnetSlot;
@@ -182,9 +199,9 @@ function board(){
     if(!sp||group?.includes(slot)||flights.some(f=>f.slot===slot))return;
     const p=plans.find(p=>p.slot===slot);
     const x=sx(slot);
-    if(p)rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff4be',2);
+    if(p)rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',2);
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    numbered(p?{...sp,left}:sp,x,rackY-3,.53,true,!!p);
+    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,!!p);
   });
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);
@@ -219,7 +236,7 @@ function board(){
   }
   for(const {slot,x,y,t} of flights){
     const u=smooth(t),a=lerp(x,sx(slot),u),b=lerp(y,rackY-3,u)-36*Math.sin(t*Math.PI);
-    numbered(state.rack[slot],a,b,lerp(zoom,.55,u));
+    numbered(state.rack[slot],a,b,lerp(zoom,.67,u));
   }
   if(hint&&!mode){
     button(center,rowPos(2),330,39);
@@ -270,10 +287,10 @@ function magnetPicker(){
   state.rack.forEach((sp,slot)=>{
     if(!sp)return;
     const x=sx(slot);
-    rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff9da',2.3);
-    numbered(sp,x,rackY-3,.56,true);
+    rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff9da',2.3);
+    numbered(sp,x,rackY-3,.69,true);
     local(x,rackY-23,1,()=>path('M-6 -5 H6 L0 2Z','#ffd45c','#664122',1.5));
-    register(x,rackY,36,59,()=>attract(slot));
+    register(x,rackY,49,59,()=>attract(slot));
   });
   const y=rowY+rowStep*.55;
   rect(12,rowY-rowStep/2-6,366,rowStep*4+13,21,'#2f271195');
@@ -308,7 +325,7 @@ function dialog(){
   }
   if(lost){
     title('In a tangle!');
-    sub('All ten slots are full.',83);
+    sub('All seven slots are full.',83);
     sub('No spool matches the bottom.',107);
     sub('Revive keeps your progress.',134);
     choice('Revive',184,()=>remix(true),true);

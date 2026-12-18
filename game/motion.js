@@ -7,7 +7,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const column=k=>k%SIDE;
 const row=k=>Math.floor(k/SIDE);
 const layers=()=>state.grid.length/SIDE-SIDE;
-const releaseTime=.13;
+const launchTime=.32,releaseTime=.13;
 function makeRoll(){
   tile=max(6,Math.round(pitch*scale));
   const w=SIDE*tile,h=state.grid.length/SIDE*tile;
@@ -121,9 +121,8 @@ function preparePull(p){
       if(!byColumn[column(k)])p.streams.push({x:column(k),first:k,start:0,end:1});
     }
   }
-  p.duration=min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
+  p.duration=2*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
 }
-function pulled(p){return p.progress;}
 function pullTick(p,t,dt){
   // All the loops of a wave contract together. Commit whole waves to the
   // grid, but interpolate the counter and the cloth between them.
@@ -147,9 +146,12 @@ function pullTick(p,t,dt){
 // A falling filament bends toward the reel, with a travelling sideways
 // ripple. Adjacent columns share the wave, but each has its own phase.
 function waterfalls(p){
-  const c=yarn[p.c], reelX=sx(p.slot)+Math.sin(clock*21)*4,reelY=rackY-4;
+  // Send the free ends out of the picture before putting the yarn under tension.
+  const travel=smooth(1+min(0,phase.t)/launchTime);
+  if(!travel)return;
+  const c=yarn[p.c], targetX=sx(p.slot)+Math.sin(clock*21)*4,targetY=rackY-4;
   const seconds=p.duration/p.ends.length;
-  const width=3.2+6.8*(1-Math.exp(-p.flow/240));
+  const width=3.2+6.8*(1-Math.exp(-p.flow/120));
   const time=clock*12;
   const strands=[];
   for(const stream of p.streams){
@@ -162,13 +164,15 @@ function waterfalls(p){
     const release=smooth(max(0,tail/releaseTime));
     const sourceX=clothX+(x+.5)*pitch;
     const sourceY=clothY+max(.6,min(SIDE-.15,y))*pitch;
-    const a=lerp(sourceX,reelX,release);
-    const b=lerp(sourceY,reelY,release);
-    const strength=(1-release)*(.42+.58*smooth(min(1,age/.075)));
+    const a=lerp(sourceX,targetX,release);
+    const b=lerp(sourceY,targetY,release);
+    const reelX=lerp(a,targetX,travel);
+    const reelY=lerp(b,targetY,travel)+Math.sin(travel*Math.PI)*14;
+    const strength=1-release;
     const angle=x*.32+p.slot*.8;
     const length=Math.hypot(a-reelX,b-reelY);
     const drop=min(31,(reelY-b)*.46);
-    const wobble=6*Math.sin(angle-time)+3*Math.sin(.65*angle-time*1.45);
+    const wobble=travel*(6*Math.sin(angle-time)+3*Math.sin(.65*angle-time*1.45));
     const path=new Path2D();
     path.moveTo(a,b);
     // A loose vertical curl turns into the bundle. The wave is measured
@@ -219,7 +223,7 @@ function waterfalls(p){
   }
   ctx.setLineDash([]);
   for(const s of strands){
-    if(s.release>0)continue;
+    if(s.release>0||travel<1)continue;
     ctx.globalAlpha=s.strength;
     const pulse=Math.sin(s.angle-time);
     if(pulse>.84&&s.x%2===0) sparkle(s.a,s.b,2.4+pulse*1.6,cream);
@@ -246,11 +250,11 @@ function merging(group,t){
         ctx.beginPath();ctx.moveTo(x,rackY);ctx.quadraticCurveTo((a+x)*.5,b-15,a,b);
         finish(null,yarn[sp.c],3);
       }
-      numbered(s,a,b,.53+arc*.14,true);
+      numbered(s,a,b,.67+arc*.14,true);
     }
   }else{
     dot(x,rackY,17+pop*5,'#ffdb6599',cream,1);
-    numbered({...sp,left:group.reduce((n,i)=>n+state.rack[i].left,0)},x,rackY-3,.55+pop*.18,true);
+    numbered({...sp,left:group.reduce((n,i)=>n+state.rack[i].left,0)},x,rackY-3,.67+pop*.18,true);
     label('×3',x,rackY-30-pop*7,16,cream,'#975222',3);
   }
 }
