@@ -47,14 +47,43 @@ function tests(){
   assert.equal(hidden.grid.slice(-SIDE).join(''),'b'.repeat(SIDE));
   settle(hidden);
   assert(hidden.grid.every(c=>!c));
-  const reserveTest={lanes:[[spool('a')],[],[],[],[]],rack:Array(10).fill(null),
-    reserve:[spool('g'),spool('b')],grid:['b']};
-  assert.equal(locate(reserveTest,'a'),null);
-  const source=locate(reserveTest,'b');
-  assert.equal(source.col,-1);
-  take(reserveTest,source.col,source.row);
-  assert.equal(reserveTest.rack[0].c,'b','Magnet can fetch a hidden spool');
-  assert.equal(reserveTest.reserve[0].c,'g');
+  // Magnet targets one specific, partly filled tray spool. Red doesn't
+  // touch the bottom. The last two red stitches come from above the frame.
+  const magnet={grid:Array(VISIBLE+SIDE).fill('g'),rack:[spool('r',2),spool('r',9)]};
+  magnet.rack[1].left=4;
+  for(const k of [0,3,6,2*SIDE,4*SIDE])magnet.grid[k]='r';
+  assert.equal(magnetPlan(magnet,2),null);
+  const plan=magnetPlan(magnet,1);
+  assert.equal(plan.cells.length,4);
+  assert(plan.cells.slice(0,2).every(k=>k>=SIDE));
+  assert(plan.cells.every(k=>magnet.grid[k]==='r'));
+  applyRip(magnet,[plan]);
+  assert.equal(magnet.rack[1],null);
+  assert.equal(magnet.rack[0].left,2);
+  assert.equal(magnet.grid.filter(c=>c==='r').length,1);
+
+  // Compare a live pull at each checkpoint with a simultaneous collapse
+  // of exactly those stitches. Include two colors in a shared column.
+  function checkLive(s,plans){
+    s.remaining=s.grid.filter(Boolean).length;
+    const expected=JSON.stringify(s),shifts=new Uint16Array(s.grid.length);
+    for(const p of plans)p.wound=0;
+    for(let step=1;step<=5;step++){
+      for(const p of plans)windThrough(s,shifts,p,Math.floor(p.cells.length*step/5));
+      const ref=JSON.parse(expected);
+      applyRip(ref,plans.map(p=>({...p,cells:p.cells.slice(0,p.wound)})));
+      assert.equal(JSON.stringify(s.grid),JSON.stringify(ref.grid));
+      assert.equal(s.remaining,ref.grid.filter(Boolean).length);
+      assert.equal(JSON.stringify(s.rack),JSON.stringify(ref.rack));
+    }
+  }
+  const shared={grid:Array(VISIBLE).fill('g'),rack:[spool('r',4),spool('b',4)]};
+  const sharedPlans=['r','b'].map((c,slot)=>{
+    const cells=[3,0,1,2].map(y=>last-(y*2+slot)*SIDE);
+    for(const k of cells)shared.grid[k]=c;
+    return {slot,c,cells};
+  });
+  checkLive(shared,sharedPlans);
   function balance(s){
     const all=[...s.rack,...s.lanes.flat(),...s.reserve].filter(Boolean);
     const totals={};
@@ -66,7 +95,7 @@ function tests(){
     assert(Object.values(totals).every(n=>n===0),'Every stitch has a matching spool');
   }
   const samples=240;
-  let rescues=0,merges=0;
+  let rescues=0,merges=0,magnets=0;
   for(let level=0;level<samples;level++){
     const initial=puzzle(level);
     assert.equal(initial.rack.length,10);
@@ -95,15 +124,17 @@ function tests(){
         mix(s,false,random);
         assert.equal(before,JSON.stringify([s.rack,s.reserve]));
       }
-      let col=s.lanes.findIndex(l=>l.length&&!edge.has(l[0].c)),row=0;
-      if(col<0||attempt>=25){
-        const c=[...edge][Math.floor(random()*edge.size)];
-        const source=locate(s,c);
-        assert(source);
-        col=source.col;row=source.row;
+      if(attempt>=25&&s.rack.some(Boolean)){
+        const p=magnetPlan(s,s.rack.findIndex(Boolean));
+        if(level<12&&magnets%4===0)checkLive(s,[p]);
+        else applyRip(s,[p]);
+        magnets++;
+      }else{
+        let col=s.lanes.findIndex(l=>l.length&&!edge.has(l[0].c));
+        if(col<0||attempt>=25)col=s.lanes.findIndex(l=>l.length);
+        assert(take(s,col)>=0);
+        if(triple(s.rack))merges++;
       }
-      assert(take(s,col,row)>=0);
-      if(triple(s.rack))merges++;
       settle(s);
       if(stuck(s)){
         const before=s.grid.join(',');
@@ -119,7 +150,7 @@ function tests(){
     balance(s);
     assert(!s.lanes.flat().length&&!s.rack.some(Boolean)&&!s.reserve.length);
   }
-  assert(rescues>0&&merges>0);
-  console.log(samples+' deals passed, 2 strategies each, '+merges+' merges, '+rescues+' free revives');
+  assert(rescues>0&&merges>0&&magnets>0);
+  console.log(samples+' deals passed, 2 strategies each, '+merges+' merges, '+magnets+' magnets, '+rescues+' free revives');
 }
 vm.runInNewContext(code+'\n('+tests.toString()+')()',{console,assert});

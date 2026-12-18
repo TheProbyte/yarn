@@ -34,22 +34,29 @@ function stuck(state){
   return edge.size>0 && state.rack.every(s=>s&&!edge.has(s.c)) && !triple(state.rack);
 }
 // A single reserve refills whichever column the player taps.
-function take(state,col,row=0){
+function take(state,col){
   const slot=state.rack.indexOf(null);
-  const supply=col===-1?state.reserve:state.lanes[col];
-  if(slot<0||!supply?.[row])return -1;
-  state.rack[slot]=supply.splice(row,1)[0];
-  if(col>=0&&state.reserve.length)supply.push(state.reserve.shift());
+  const supply=state.lanes[col];
+  if(slot<0||!supply?.length)return -1;
+  state.rack[slot]=supply.shift();
+  if(state.reserve.length)supply.push(state.reserve.shift());
   return slot;
 }
-function locate(state,c){
-  if(!bottom(state.grid).has(c))return null;
-  for(let row=0;row<4;row++){
-    const col=state.lanes.findIndex(l=>l[row]?.c===c);
-    if(col>=0)return {col,row};
+
+// Magnet is tied to a specific tray slot, even when two spools share a dye.
+// Sweep the visible picture first, then reach up the roll if necessary.
+function magnetPlan({grid,rack},slot){
+  const sp=rack[slot];
+  if(!sp)return null;
+  const cells=[];
+  for(let base=grid.length-SIDE;base>=0&&cells.length<sp.left;base-=SIDE){
+    const reverse=(base/SIDE)%2===0;
+    for(let i=0;i<SIDE&&cells.length<sp.left;i++){
+      const k=base+(reverse?SIDE-1-i:i);
+      if(grid[k]===sp.c)cells.push(k);
+    }
   }
-  const row=state.reserve.findIndex(s=>s.c===c);
-  return row<0?null:{col:-1,row};
+  return {slot,c:sp.c,cells,magnet:true};
 }
 function spread(spools){
   const lanes=[[],[],[],[],[]];
@@ -101,32 +108,41 @@ function ripPlan({grid,rack}){
   return plans;
 }
 
-// Collapse each column. Group consecutive stitches that move together so
-// the renderer can slide a strip of fabric with a single draw call.
-function applyRip({grid,rack},plans,animate=false){
-  const strips=[];
+// A plan lists stitch identities in the original roll. As each stitch comes
+// out, every original stitch above it in the same column moves down one row.
+// Keeping that translation lets multiple strands share a moving column.
+function windThrough(state,shifts,plan,end,onStitch){
+  const {grid,rack}=state;
+  while(plan.wound<end){
+    const k=plan.cells[plan.wound++];
+    let dest=k+shifts[k]*SIDE;
+    while(dest>=SIDE&&grid[dest-SIDE]){
+      grid[dest]=grid[dest-SIDE];
+      dest-=SIDE;
+    }
+    grid[dest]=null;
+    for(let above=k-SIDE;above>=0;above-=SIDE)shifts[above]++;
+    if(--rack[plan.slot].left===0)rack[plan.slot]=null;
+    state.remaining--;
+    if(onStitch)onStitch(k);
+  }
+}
+
+// Used for fast, non-animated simulation of complete pulls during dealing.
+function applyRip({grid,rack},plans){
   for(const p of plans){
     for(const k of p.cells)grid[k]=null;
     rack[p.slot].left-=p.cells.length;
     if(!rack[p.slot].left)rack[p.slot]=null;
   }
   for(let x=0;x<SIDE;x++){
-    let dest=grid.length-SIDE+x,strip=null;
+    let dest=grid.length-SIDE+x;
     for(let k=dest;k>=0;k-=SIDE){
       if(!grid[k])continue;
-      const shift=(dest-k)/SIDE;
-      if(animate){
-        if(strip&&strip.shift===shift)strip.count++;
-        else{
-          strip={x,base:Math.floor(k/SIDE)+1,shift,count:1};
-          strips.push(strip);
-        }
-      }
       if(dest!==k){grid[dest]=grid[k];grid[k]=null;}
       dest-=SIDE;
     }
   }
-  return strips;
 }
 function settle(state){
   for(let group=triple(state.rack);group;group=triple(state.rack))merge(state.rack,group);

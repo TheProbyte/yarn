@@ -55,65 +55,62 @@ function burst(x,y,color,n=10){
 }
 let rearrange=null, magnetQueued=false;
 function notice(text){hint={text,end:clock+1.6};}
-function pick(col,row=0,magnet=false){
+function pick(col){
   if(mode||rearrange||!state.rack.includes(null))return;
-  const slot=take(state,col,row);
+  const slot=take(state,col);
   if(slot<0)return;
-  // Lock in the visible counters when a third spool joins a moving pair.
-  // Only the portion already shown has been wound onto the spool.
-  if(phase?.kind==='pull'&&triple(state.rack)){
-    const plans=phase.plans;
-    for(const p of plans){
-      const count=pulled(p);
-      p.cells.length=count;
-      p.progress=count;
-    }
+  // A normal pull can pause for a merge. Its counters and grid are already
+  // current. A Magnet must finish its selected spool before any merge.
+  if(phase?.kind==='pull'&&!phase.magnet&&triple(state.rack)){
+    paintStrips(phase,true);
     phase=null;
-    finishPull(plans);
   }
-  const x=col<0?center:laneX(col);
-  const y=col<0?H+20:rowPos(row);
-  flights.push({slot,col,row,x,y,t:0,magnet});
+  flights.push({slot,col,x:laneX(col),y:rowY,t:0});
   hint=null;magnetQueued=false;tone(-10,.18);persist();
+}
+function beginPull(plans){
+  plans.forEach(preparePull);
+  const duration=max(...plans.map(p=>p.duration));
+  for(const p of plans)p.duration=duration;
+  phase={kind:'pull',plans,t:0,d:duration+.095,beat:-1,
+    magnet:!!plans[0].magnet,source:state.grid.slice(),
+    cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
 }
 function advance(){
   if(phase||flights.length||mode)return;
+  if(state.magnetSlot!=null){
+    const plan=magnetPlan(state,state.magnetSlot);
+    if(plan?.cells.length){beginPull([plan]);return;}
+    delete state.magnetSlot;
+  }
   const group=triple(state.rack);
   if(group){
     phase={kind:'merge',group,t:0,d:.52};
     [0,5,9].forEach((n,j)=>tone(n,.26,.055,j*.085));
     return;
   }
-  const plans=ripPlan(state);
-  if(plans.length){
-    plans.forEach(preparePull);
-    const duration=max(...plans.map(p=>p.duration));
-    for(const p of plans)p.duration=duration;
-    phase={kind:'pull',plans,t:0,d:duration+.095,beat:-1};
-    return;
+  if(magnetQueued){
+    magnetQueued=false;hint=null;
+    if(state.rack.some(Boolean)){mode='magnet';persist();return;}
   }
+  const plans=ripPlan(state);
+  if(plans.length){beginPull(plans);return;}
   if(!state.remaining){
     save.unlocked=max(level+1,save.unlocked);
     for(let i=0;i<8;i++)burst(center+Math.cos(i)*size*.4,clothY+size/2+Math.sin(i)*size*.4,yarn['yagrobwy'[i]],19);
     [0,4,7,12,16].forEach((n,i)=>tone(n,.65,.09,i*.09));
     phase={kind:'celebrate',t:0,d:.72};
   }else if(stuck(state))mode='stuck';
-  else if(magnetQueued)mode='magnet';
-  magnetQueued=false;hint=null;
+  hint=null;
   persist();
 }
-function finishPull(plans){
-  for(const p of plans)erase(p);
-  const strips=applyRip(state,plans,true);
-  prepareFall(strips);
-  for(const p of plans){
-    state.remaining-=p.cells.length;
+function finishPull(done){
+  paintStrips(done,true);
+  for(const p of done.plans){
     if(!state.rack[p.slot]){
       burst(sx(p.slot),rackY,yarn[p.c],12);tone(12,.21);
     }
   }
-  const shift=strips.reduce((a,s)=>max(a,s.shift),0);
-  if(shift)phase={kind:'drop',strips,t:0,d:.105+min(.22,Math.sqrt(shift)*.03)};
 }
 function update(dt){
   if(rearrange){
@@ -122,7 +119,7 @@ function update(dt){
   }
   const landing=flights.length;
   for(const f of flights){
-    f.t+=dt/(f.magnet?.42:.225);
+    f.t+=dt/.225;
     if(f.t>=1)tone(-5,.13);
   }
   flights=flights.filter(f=>f.t<1);
@@ -130,14 +127,17 @@ function update(dt){
   if(phase){
     phase.t+=dt;
     if(phase.kind==='pull'){
-      for(const p of phase.plans)pullTick(p,phase.t);
+      for(const p of phase.plans){
+        pullTick(p,phase.t,dt);
+        if(p.wound===p.cells.length&&p.magnet)delete state.magnetSlot;
+      }
       const beat=Math.floor(phase.t/.085);
       if(beat!==phase.beat){
         phase.beat=beat;
         if(phase.t<phase.d-.095)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
         for(const p of phase.plans){
           const k=p.cells[pulled(p)];
-          if(k!==undefined)burst(clothX+(column(k)+.5)*pitch,clothY+(row(k)-layers()+.5)*pitch,yarn[p.c],1);
+          if(k!==undefined)burst(clothX+(column(k)+.5)*pitch,clothY+max(.5,liveRow(k)-layers()+.5)*pitch,yarn[p.c],1);
         }
       }
     }
@@ -149,7 +149,7 @@ function update(dt){
     }
     if(phase.t>=phase.d){
       const done=phase;phase=null;
-      if(done.kind==='pull')finishPull(done.plans);
+      if(done.kind==='pull')finishPull(done);
       if(done.kind==='merge')merge(state.rack,done.group);
       if(done.kind==='celebrate')mode='won';
       else advance();
@@ -178,7 +178,7 @@ function board(){
     const p=plans.find(p=>p.slot===slot);
     const x=sx(slot);
     if(p)rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff4be',2);
-    numbered(p?{...sp,left:sp.left-pulled(p)}:sp,x,rackY-3,.53,true,!!p);
+    numbered(sp,x,rackY-3,.53,true,!!p);
   });
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);
@@ -190,7 +190,7 @@ function board(){
     const x=laneX(col);
     if(lane.length)register(x,rowY,69,rowStep,()=>pick(col));
     for(let i=lane.length-1;i>=0;i--){
-      const offset=flights.filter(f=>f.col===col&&i>=f.row).reduce((sum,f)=>sum+1-ease(f.t),0);
+      const offset=flights.filter(f=>f.col===col).reduce((sum,f)=>sum+1-ease(f.t),0);
       const y=rowPos(i+offset),selected=i===0&&point===col;
       const s=zoom*(i?.87:1);
       let a=x,b=y;
@@ -211,14 +211,8 @@ function board(){
   if(point>=0&&!mode&&!rearrange){
     local(laneX(point),rowY-rowStep*.52,1,()=>path('M-10 -8 H10 L0 3Z','#ffbc22','#694022',2));
   }
-  for(const {slot,col,x,y,t,magnet} of flights){
+  for(const {slot,x,y,t} of flights){
     const u=smooth(t),a=lerp(x,sx(slot),u),b=lerp(y,rackY-3,u)-36*Math.sin(t*Math.PI);
-    if(magnet){
-      for(let j=1;j<6;j++){
-        const v=max(0,t-j*.05);
-        dot(lerp(x,sx(slot),smooth(v)),lerp(y,rackY-3,smooth(v))-36*Math.sin(v*Math.PI),7-j,'#fff8b9aa');
-      }
-    }
     numbered(state.rack[slot],a,b,lerp(zoom,.55,u));
   }
   if(hint&&!mode){
@@ -241,59 +235,51 @@ function remix(rescue){
   if(rescue)for(let i=0;i<5;i++)burst(laneX(i),rowY,yarn[state.lanes[i][0]?.c]||cream,6);
   persist();
 }
-const colorNames={a:'Mint',b:'Blue',f:'Pine',g:'Leaf',y:'Gold',o:'Orange',r:'Red',i:'Cocoa',w:'Cream',v:'Violet'};
 function openMagnet(){
-  if(!state.rack.includes(null)){notice('Wait for a free slot.');return;}
+  if(!state.rack.some(Boolean)){notice('Place a spool in the tray first.');return;}
   if(phase||flights.length){
     magnetQueued=!magnetQueued;
-    if(magnetQueued)hint={text:'Magnet ready after this pull',end:Infinity};
+    if(magnetQueued)hint={text:'Choose a spool after this pull',end:Infinity};
     else hint=null;
     return;
   }
-  if(!state.grid.some(Boolean))return;
   mode='magnet';hint=null;
 }
-function attract(c){
-  const source=locate(state,c);
-  if(!source)return;
-  mode='';tone(9,.22);
-  pick(source.col,source.row,true);
+function attract(slot){
+  if(!state.rack[slot])return;
+  mode='';
+  state.magnetSlot=slot;
+  tone(9,.22);
+  burst(sx(slot),rackY,yarn[state.rack[slot].c],12);
+  persist();advance();
+}
+function cancelMagnet(){
+  mode='';
+  advance();
 }
 function magnetPicker(){
   targets=[];
-  const colors=[...bottom(state.grid)];
-  const y=rowY-rowStep/2;
-  button(center,y+rowStep*2,361,rowStep*4+6,cream,'#75492b',21);
-  button(342,y+24,30,30);icon('close',342,y+24,.8);
-  register(342,y+24,45,45,closeDialog);
-  label('Pick a bottom color',center,y+26,22,'#355638');
-  const rows=colors.length>5?2:1,cols=Math.ceil(colors.length/rows);
-  const spacing=min(84,330/cols),height=(rowStep*4-48)/rows;
-  colors.forEach((c,i)=>{
-    const count=min(cols,colors.length-Math.floor(i/cols)*cols);
-    const x=center+(i%cols-(count-1)/2)*spacing;
-    const middle=y+46+(Math.floor(i/cols)+.5)*height;
-    const s=min(1,(height-23)/64);
-    spool(x,middle-10,c,s);
-    label(colorNames[c],x,middle+32*s+2,15,ink,null,0,'Fredoka');
-    register(x,middle,spacing-1,height,()=>attract(c));
+  // Confine the picker to the tray and supply. Leave the picture and all
+  // four wooden rails visible and untouched.
+  state.rack.forEach((sp,slot)=>{
+    if(!sp)return;
+    const x=sx(slot);
+    rect(x-16,rackY-21,32,43,13,'#ffdf79','#fff9da',2.3);
+    numbered(sp,x,rackY-3,.56,true);
+    local(x,rackY-23,1,()=>path('M-6 -5 H6 L0 2Z','#ffd45c','#664122',1.5));
+    register(x,rackY,36,59,()=>attract(slot));
   });
-  for(let i=0;i<SIDE;i++){
-    const c=state.grid[state.grid.length-SIDE+i];
-    if(c){
-      const x=clothX+(i+.5)*pitch;
-      rect(x-pitch/2,clothY+size+3,pitch+.2,5,0,yarn[c]);
-
-    }
-  }
-  // Convert the tap to a column once. Adjacent floating point hit boxes
-  // can both reject the exact pixel where two stitches meet.
-  register(center,clothY+size-4,size,38,x=>{
-    const col=min(SIDE-1,max(0,Math.floor((x-clothX)/pitch)));
-    const c=state.grid[state.grid.length-SIDE+col];
-    if(c)attract(c);
-  });
-  register(285,toolY,157,55,closeDialog);
+  const y=rowY+rowStep*.55;
+  rect(12,rowY-rowStep/2-6,366,rowStep*4+13,21,'#2f271195');
+  button(center,y,336,78,cream,'#75492b',19);
+  icon('magnet',57,y,1.04);
+  label('Tap a spool in the tray',center,y-12,21,'#355638');
+  label('Fill it from anywhere in the picture.',center,y+14,14,ink,null,0,'Fredoka');
+  button(339,y-9,31,31);icon('close',339,y-9,.8);
+  register(339,y-9,44,48,cancelMagnet);
+  button(285,toolY,157,46,'#ffe083','#634224',21);
+  label('Cancel',285,toolY+1,21,'#34472c');
+  register(285,toolY,157,55,cancelMagnet);
 }
 function dialog(){
   targets=[];
@@ -334,8 +320,8 @@ function dialog(){
     sub('yarn from the bottom edge.',104);
     sub('Three of one color merge into one.',135);
     sub('Shuffle rearranges the supply.',165);
-    sub('Magnet fetches a spool for a',188);
-    sub('bottom color you choose.',210);
+    sub('Magnet fills a tray spool with',188);
+    sub('matching yarn from anywhere.',210);
     choice('Sound '+(save.sound?'on':'off'),261,()=>{save.sound=!save.sound;persist();},true);
     choice('Restart level',324,()=>start(level));
     choice('Keep playing',385,closeDialog);
