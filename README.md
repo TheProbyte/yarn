@@ -12,9 +12,15 @@ Unravel 112 knitted scenes, from a frog on a lily pad to a mountain sunrise. Eac
 
 Use Android 8 or newer with an up-to-date Android System WebView. Open the APK from Downloads. If Android prompts you, allow your browser or file manager to install this app. You can turn that permission off again after installation.
 
-Version 10 uses the same signing certificate as earlier builds. Choose **Update** to keep your saved puzzle from versions 3–9, unlocked pictures and sound preference. Any spools beyond the seven new tray slots return to the supply with their remaining yarn counts.
+Version 11 uses the same signing certificate as earlier builds. Choose **Update** to keep your saved puzzle from versions 3–10, unlocked pictures and sound preference. Any spools beyond the seven new tray slots return to the supply with their remaining yarn counts.
 
 The APK is a locally signed build for direct installation. It requests no Android permissions. All artwork, sound generation, game logic and fonts run on the phone. There are no ads, purchases, account requirements or analytics. Clearing app data or uninstalling removes local progress.
+
+## Pull speed
+
+Tap the gear to pause winding. Drag **Pull speed** to choose one of 21 speeds from 0.1× to 5×. For a leisurely pull, try 0.5×. Tap **1× Normal** to reset. **Keep playing** resumes from the same stitch. The game remembers your choice.
+
+<img src="docs/settings.png" alt="Settings with the pull speed slider centered at normal speed" width="30%">
 
 ## Play
 
@@ -40,6 +46,6 @@ node tests/puzzles.cjs
 
 The script signs and verifies `build/LoopyLoom.apk`. By default it creates a local development keystore under the ignored build directory. For your own releases set `KEYSTORE` to a private single-key PKCS12 store and supply `STORE_PASSWORD` securely in the environment. Use the same signing key for in-place updates. A different key requires uninstalling the existing app first.
 
-For touch tests, install Playwright and Chromium in your development environment. Run `node tests/overlap.cjs` and `node tests/play.cjs` with Node 20+ and unzip. Optionally set `CHROMIUM` to an existing Chromium executable. These checks exercise the game extracted from the APK in a browser. To test the Android wrapper, install on a connected device with `adb install -r build/LoopyLoom.apk`.
+For touch tests, install Playwright and Chromium in your development environment. Run `node tests/speed.cjs`, `node tests/overlap.cjs` and `node tests/play.cjs` with Node 20+ and unzip. Optionally set `CHROMIUM` to an existing Chromium executable. These checks exercise the game extracted from the APK in a browser. To test the Android wrapper, install on a connected device with `adb install -r build/LoopyLoom.apk`.
 
 To work on the game in a browser, run `python3 -m http.server 4800 --bind 127.0.0.1 --directory game` and open the local server. The Fredoka and Lilita One font licenses are included under `game/fonts` and in the APK.

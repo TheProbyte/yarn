@@ -112,7 +112,7 @@ function preparePull(p){
       stream.end++;
     }
   }
-  p.duration=2/.75*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
+  p.duration=2/.75/save.speed*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
 }
 function pullTick(p,t,dt){
   // All the loops of a wave contract together. Commit whole waves to the
@@ -133,8 +133,9 @@ function pullTick(p,t,dt){
   p.flow=lerp(p.flow,speed,1-Math.exp(-dt*14));
   p.progress=value;
   const speedFactor=1-Math.exp(-p.flow/85);
-  p.angle+=dt*(6.5+10*speedFactor);
-  p.distance+=dt*(68+95*speedFactor);
+  const motion=dt*min(1.5,Math.sqrt(save.speed));
+  p.angle+=motion*(6.5+10*speedFactor);
+  p.distance+=motion*(68+95*speedFactor);
 }
 
 // Trace the same curve during launch, winding and release. Only the two

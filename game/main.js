@@ -1,5 +1,7 @@
 const storeKey='loopy-loom-3';
-let save={level:0,unlocked:0,sound:true};
+const speeds=[.1,.15,.2,.25,.3,.4,.5,.6,.75,.9,1,1.1,1.25,1.5,1.75,2,2.5,3,3.5,4,5];
+const speedControl=document.getElementById('speed');
+let save={level:0,unlocked:0,sound:true,speed:1};
 try {
   const data=JSON.parse(localStorage.getItem(storeKey));
   if(data)Object.assign(save,data);
@@ -8,6 +10,26 @@ try {
     if(old){save.level=old.level;save.sound=old.sound;save.unlocked=old.unlocked;}
   }
 }catch{}
+if(!speeds.includes(save.speed))save.speed=1;
+speedControl.value=speeds.indexOf(save.speed);
+function setSpeed(speed){
+  // Keep the fractional stitch position when adjusting a paused pull.
+  if(phase?.kind==='pull'){
+    for(const p of phase.plans){
+      if(p.wound===p.cells.length)continue;
+      const ratio=save.speed/speed;
+      if(phase.t>p.start)p.start=phase.t-(phase.t-p.start)*ratio;
+      p.duration*=ratio;
+    }
+    phase.d=max(...phase.plans.map(p=>p.start+p.duration))+releaseTime;
+  }
+  save.speed=speed;
+  speedControl.value=speeds.indexOf(speed);
+  speedControl.setAttribute('aria-valuetext',speed+' times normal speed');
+  wake();
+}
+speedControl.addEventListener('input',()=>setSpeed(speeds[speedControl.valueAsNumber]));
+speedControl.addEventListener('change',persist);
 let level,state,mode='',targets=[],hint=null,bursts=[],chimes;
 let phase=null,flights=[],clothX,clothY,size,rackY,rowY,rowStep,toolY,background,pitch;
 let departures=[];
@@ -49,6 +71,10 @@ function start(n,resume=false){
 function resize(){
   H=max(690,min(930,Math.round(innerHeight*W/innerWidth)));
   const ratio=min(innerWidth/W,innerHeight/H);
+  speedControl.style.width=280*ratio+'px';
+  speedControl.style.height=52*ratio+'px';
+  speedControl.style.marginTop=-120*ratio+'px';
+  speedControl.style.setProperty('--thumb',28*ratio+'px');
   scale=min(3,ratio*devicePixelRatio);
   screenCanvas.width=W*scale;screenCanvas.height=H*scale;
   screenCanvas.style.width=W*ratio+'px';screenCanvas.style.height=H*ratio+'px';
@@ -411,7 +437,7 @@ function dialog(){
   const knitting=phase?.kind==='celebrate';
   const reveal=knitting?phase.t/phase.d:1;
   const album=mode==='album',settings=mode==='settings',win=knitting||mode==='won',lost=mode==='stuck';
-  const height=album?514:settings?432:win?436:336,y=H/2-height/2;
+  const height=album?514:settings?500:win?436:336,y=H/2-height/2;
   if(knitting){
     ctx.save();
     const enter=smooth(min(1,reveal*4));
@@ -459,16 +485,26 @@ function dialog(){
     choice('Play again',396,()=>start(level));
     if(knitting){ctx.restore();targets=[];}
   }else if(settings){
-    title('Loopy Loom');
-    sub('Tap a top spool to pull matching',82);
-    sub('yarn from the bottom edge.',104);
-    sub('Three of one color merge into one.',135);
-    sub('Shuffle rearranges the supply.',165);
-    sub('Magnet fills a tray spool with',188);
-    sub('matching yarn from anywhere.',210);
-    choice('Sound '+(save.sound?'on':'off'),261,()=>{save.sound=!save.sound;persist();},true);
-    choice('Restart level',324,()=>start(level));
-    choice('Keep playing',385,closeDialog);
+    title('Settings');
+    rect(44,y+66,302,120,18,'#f3dfac','#dfbf80',1.5);
+    label('Pull speed',120,y+93,22,'#36593c');
+    rect(246,y+77,79,32,15,'#356752');
+    label(save.speed+'×',285,y+93,19,cream);
+    const progress=speeds.indexOf(save.speed)/(speeds.length-1);
+    rect(68,y+124,254,12,6,'#a78054');
+    rect(69,y+126,252,8,4,'#fff4cc');
+    if(progress)rect(69,y+126,252*progress,8,4,'#429268');
+    for(let j=0;j<=20;j+=2)dot(69+j*12.6,y+130,1.5,j/20<progress?cream:'#b07b43');
+    label('0.1×',76,y+164,15,ink);
+    label('1× Normal',center,y+164,16,'#285c44');
+    label('5×',314,y+164,15,ink);
+    register(center,y+170,110,28,()=>{setSpeed(1);persist();});
+    sub('Match yarn along the bottom edge.',207,16);
+    sub('Three matching spools merge.',229,16);
+    sub('Magnet pulls from anywhere.',251,16);
+    choice('Sound '+(save.sound?'on':'off'),296,()=>{save.sound=!save.sound;persist();},true);
+    choice('Restart level',358,()=>start(level));
+    choice('Keep playing',433,closeDialog);
   }else if(album){
     title('Field journal');
     const pages=Math.ceil(names.length/12);
@@ -504,6 +540,7 @@ function dialog(){
 let pendingLevel,page=0;
 function closeDialog(){mode='';}
 function draw(){
+  speedControl.hidden=mode!=='settings';
   targets=[];ctx.drawImage(background,0,0,W,H);
   cloth();board();
   for(const b of bursts){ctx.globalAlpha=.26*(1-b.t/.48);sparkle(b.x,b.y,b.r,b.c);}
@@ -513,6 +550,7 @@ function draw(){
 function frame(time){
   scheduled=false;
   const dt=min(.05,(time-then)/1000);then=time;clock+=dt;
+  if(mode==='settings'){draw();return;}
   update(dt);draw();
   if(phase||flights.length||rearrange||departures.length||bursts.length||hint)wake();
 }
@@ -526,7 +564,8 @@ screenCanvas.addEventListener('pointerdown',e=>{
   if(!chimes&&window.AudioContext)chimes=new AudioContext();
   if(chimes?.state==='suspended')chimes.resume();
   const hit=targets.find(a=>Math.abs(a.x-x)<=a.w/2&&Math.abs(a.y-y)<=a.h/2);
-  if(!mode&&(phase||flights.length)&&y<rowY-rowStep/2)return;
+  const pausePull=!mode&&phase?.kind==='pull'&&hit?.x===34&&hit.y===34;
+  if(!pausePull&&!mode&&(phase||flights.length)&&y<rowY-rowStep/2)return;
   if(phase?.kind==='celebrate'||rearrange)return;
   if(hit){
     hit.fn(x,y);tone(4,.08,.022);

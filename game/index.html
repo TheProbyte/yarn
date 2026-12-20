@@ -13,10 +13,16 @@
 body,html{margin:0;width:100%;height:100%;overflow:hidden;background:#fae7be}
 body{display:grid;place-items:center;background:radial-gradient(#fff2 1.3px,transparent 1.8px) 0 0/21px 21px,linear-gradient(#fae7be,#e0c18d 57%,#80914f)}
 canvas{display:block}
+#speed{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;
+  appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer}
+#speed::-webkit-slider-thumb{-webkit-appearance:none;width:var(--thumb);height:var(--thumb);
+  border-radius:50%;background:radial-gradient(circle,#ffdb76 22%,#fb993f 25%,#d96727 67%);
+  border:3px solid #fff8dc;box-shadow:0 0 0 2px #884427,0 4px 3px #55261144}
 </style>
 </head>
 <body>
 <canvas aria-label="Loopy Loom yarn sorting game"></canvas>
+<input id="speed" aria-label="Yarn pull speed" type="range" min="0" max="20" step="1" value="10" hidden>
 <script src="patterns.js"></script>
 <script src="puzzle.js"></script>
 <script src="art.js"></script>
