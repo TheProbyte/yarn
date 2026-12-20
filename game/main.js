@@ -18,10 +18,8 @@ function setSpeed(speed){
     for(const p of phase.plans){
       if(p.wound===p.cells.length)continue;
       const ratio=save.speed/speed;
-      if(phase.t>p.start)p.start=phase.t-(phase.t-p.start)*ratio;
       p.duration*=ratio;
     }
-    phase.d=max(...phase.plans.map(pullEnd));
   }
   save.speed=speed;
   speedControl.value=speeds.indexOf(speed);
@@ -155,28 +153,41 @@ function pick(col){
 }
 function beginPull(plans){
   plans.forEach(preparePull);
-  const duration=max(...plans.map(p=>p.duration));
   for(const p of plans)p.start=0;
-  phase={kind:'pull',plans,t:-launchTime,d:duration+releaseTime,beat:0,nextClick:0,nextBrush:0,
+  phase={kind:'pull',plans,t:-launchTime,d:Infinity,beat:0,nextClick:0,nextBrush:0,
     magnet:!!plans[0].magnet,source:state.grid.slice(),
     cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
 }
 // Add pulls to the running animation without rewinding its fabric or clocks.
-function joinPulls(){
-  if(mode||magnetQueued||triple(state.rack)||state.magnetSlot!=null)return;
+function joinPulls(layer=false){
+  if(mode||triple(state.rack)||state.magnetSlot!=null)return;
   if(phase&&(phase.kind!=='pull'||phase.magnet))return;
   const rack=state.rack.slice();
   for(const f of flights)rack[f.slot]=null;
-  // Avoid copying the whole roll on every beat if all reels are busy.
-  for(const p of phase?.plans||[])if(p.wound<p.cells.length)rack[p.slot]=null;
-  if(!rack.some(Boolean))return;
-  const grid=state.grid.slice();
-  const removed=new Uint16Array(SIDE);
+  const active=[],removed=new Uint16Array(SIDE),claimed=new Set();
   for(const p of phase?.plans||[]){
     for(let i=0;i<p.wound;i++)removed[column(p.cells[i])]++;
-    // A stitch may only be promised to one reel.
-    for(let i=p.wound;i<p.cells.length;i++)grid[grid.length-SIDE+column(p.cells[i])]=null;
+    if(p.wound===p.cells.length)continue;
+    active.push(p);
+    rack[p.slot]=null;
+    for(let i=p.wound;i<p.ends[Math.floor(p.depth)];i++)claimed.add(column(p.cells[i]));
   }
+  // Check every busy reel, not just empty or waiting slots. A column
+  // stays owned until its current stitch has actually been removed.
+  const base=state.grid.length-SIDE;
+  for(const p of active){
+    const extra=[];
+    for(let x=0;x<SIDE;x++){
+      if(!claimed.has(x)&&state.grid[base+x]===p.c)extra.push(base+x);
+    }
+    if(!extra.length)continue;
+    widenPull(p,extra,removed);
+    for(let i=p.wound;i<p.ends[Math.floor(p.depth)];i++)claimed.add(column(p.cells[i]));
+    phase.d=max(...phase.plans.map(pullEnd));
+  }
+  if(magnetQueued||!rack.some(Boolean))return;
+  const grid=state.grid.slice();
+  for(const x of claimed)grid[base+x]=null;
   const ready=ripPlan({grid,rack});
   if(!ready.length)return;
   if(!phase){beginPull(ready);return;}
@@ -184,7 +195,8 @@ function joinPulls(){
     // Cuts and shifts refer to rows at the beginning of the animation.
     p.cells=p.cells.map(k=>k-removed[column(k)]*SIDE);
     preparePull(p);
-    p.start=phase.t+launchTime;
+    p.start=phase.t+(layer?0:launchTime);
+    if(layer)for(const stream of p.streams)stream.joined=phase.t;
     phase.plans.push(p);
     phase.d=max(phase.d,pullEnd(p));
   }
@@ -237,7 +249,7 @@ function swish(seconds){
 const liftTime=.46;
 function finishReel(p,sp){
   if(!state.rack[p.slot]){
-    departures.push({p,sp:{...sp,left:0},age:max(0,phase.t-p.start-p.duration)});
+    departures.push({p,sp:{...sp,left:0},age:0});
     swish(p.catchTime);
   }
   if(p.magnet)delete state.magnetSlot;
@@ -318,17 +330,30 @@ function update(dt){
   if(phase){
     phase.t+=dt;
     if(phase.kind==='pull'&&phase.t>=0){
-      const before=state.remaining;
-      for(const p of phase.plans){
-        if(phase.t<p.start||p.wound===p.cells.length)continue;
-        const sp=state.rack[p.slot];
-        if(!p.nextWave)tone(-5,.14,.03);
-        pullTick(p,phase.t-p.start,dt);
-        if(p.wound===p.cells.length)finishReel(p,sp);
-      }
-      if(state.remaining!==before){
-        phase.d=max(...phase.plans.map(pullEnd));
-        joinPulls();
+      // Commit every reel's layer before testing the new bottom. Carry
+      // unused frame time forward, including at 5x or a low frame rate.
+      let left=min(dt,phase.t);
+      while(left>1e-8){
+        const active=phase.plans.filter(p=>phase.t>=p.start&&p.finished===undefined);
+        if(!active.length)break;
+        // Blend the tempos so a single narrow, fast column cannot
+        // force a full-width row to vanish in one frame.
+        const rate=active.length/active.reduce((sum,p)=>sum+1/rowRate(p),0);
+        const limit=min(...active.map(p=>Math.floor(p.depth)+1-p.depth));
+        const rows=min(limit,rate*left);
+        const step=rows/rate;
+        const before=state.remaining;
+        for(const p of active){
+          const sp=state.rack[p.slot];
+          if(!p.nextWave)tone(-5,.14,.03);
+          pullTick(p,rows,step);
+          if(p.finished!==undefined)finishReel(p,sp);
+        }
+        left-=step;
+        if(state.remaining!==before){
+          joinPulls(true);
+          phase.d=max(...phase.plans.map(pullEnd));
+        }
       }
       windingSound(phase);
     }
@@ -378,7 +403,7 @@ function board(){
       oval(x,rackY+17,16+power*2,3,'#8d471d66');
     }
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    const reel=resting?{angle:resting.angle+coast(resting,phase.t-resting.start-resting.duration)}:null;
+    const reel=resting?{angle:resting.angle+coast(resting,phase.t-resting.finished)}:null;
     numbered(p?{...sp,left}:sp,x,rackY-3-3*tug,.67+.045*tug,true,winding?p:reel);
   });
   drawReleases();

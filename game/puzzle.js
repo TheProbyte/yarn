@@ -105,30 +105,32 @@ function fitWave(front,room){
     r.start+Math.floor((i+.5)*r.length/r.count)));
 }
 
+// The same bottom-up rule applies to a fresh spool and the unfinished
+// part of a live pull. Never reach sideways around another color.
+function columnWaves(grid,c,front,capacity){
+  const cells=[],ends=[],top=grid.length-VISIBLE;
+  while(front.length&&cells.length<capacity){
+    const wave=fitWave(front,capacity-cells.length);
+    cells.push(...wave);
+    ends.push(cells.length);
+    front=wave.map(k=>k-SIDE).filter(k=>k>=top&&grid[k]===c);
+  }
+  return {cells,ends};
+}
+
 // Each pass expands one stitch from ALL exposed edges. The wave boundaries
 // stay with the plan so the renderer can pull the whole front in unison.
 function ripPlan({grid,rack}){
   const plans=[],used=new Set();
-  const top=grid.length-VISIBLE;
   rack.forEach((spool,slot)=>{
     if(!spool||used.has(spool.c))return;
-    const c=spool.c,cells=[],ends=[];
+    const c=spool.c,roots=[];
     used.add(c);
-    let front=[];
     for(let k=grid.length-SIDE;k<grid.length;k++){
-      if(grid[k]===c)front.push(k);
+      if(grid[k]===c)roots.push(k);
     }
-    if(!front.length)return;
-    const roots=front;
-    while(front.length&&cells.length<spool.left){
-      front.sort((a,b)=>a-b);
-      const wave=fitWave(front,spool.left-cells.length);
-      cells.push(...wave);
-      ends.push(cells.length);
-      // Each column stops independently at the first different dye.
-      // A horizontal bridge can never bypass a blocker in this column.
-      front=wave.map(k=>k-SIDE).filter(k=>k>=top&&grid[k]===c);
-    }
+    if(!roots.length)return;
+    const {cells,ends}=columnWaves(grid,c,roots,spool.left);
     plans.push({slot,c,cells,ends,roots});
   });
   return plans;
@@ -171,7 +173,34 @@ function applyRip({grid,rack},plans){
 }
 function settle(state){
   for(let group=triple(state.rack);group;group=triple(state.rack))merge(state.rack,group);
-  for(let plans=ripPlan(state);plans.length;plans=ripPlan(state))applyRip(state,plans);
+  // Advance one horizontal layer at a time, like the live game. Track
+  // column feet instead of copying the entire picture for each layer.
+  const {grid,rack}=state,feet=Array.from({length:SIDE},(_,x)=>grid.length-SIDE+x);
+  const moved=new Uint16Array(SIDE);
+  for(;;){
+    const edges=new Map();
+    for(let x=0;x<SIDE;x++){
+      const c=grid[feet[x]];
+      if(!c)continue;
+      if(!edges.has(c))edges.set(c,[]);
+      edges.get(c).push(x);
+    }
+    let any=false;
+    rack.forEach((sp,i)=>{
+      if(!sp||!edges.has(sp.c))return;
+      const wave=fitWave(edges.get(sp.c),sp.left);
+      edges.delete(sp.c);
+      for(const x of wave){feet[x]-=SIDE;moved[x]++;}
+      sp.left-=wave.length;
+      if(!sp.left)rack[i]=null;
+      any=true;
+    });
+    if(!any)break;
+  }
+  for(let x=0;x<SIDE;x++){
+    if(!moved[x])continue;
+    for(let k=grid.length-SIDE+x;k>=0;k-=SIDE)grid[k]=grid[k-moved[x]*SIDE]||null;
+  }
 }
 
 // Deal a route that can finish without an assist. Repeating the same five

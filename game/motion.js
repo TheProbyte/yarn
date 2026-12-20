@@ -19,14 +19,14 @@ function makeRoll(){
   });
   buffer=offscreen(w,h,1,()=>{});
 }
-function addCut(k,p,wave){
+function addCut(k,p,wave,from=wave){
   const cuts=phase.cuts[column(k)],y=row(k);
   let i=cuts.length;
   while(i&&cuts[i-1].y<y)i--;
-  cuts.splice(i,0,{y,p,wave,x:column(k)});
+  cuts.splice(i,0,{y,p,wave,from,x:column(k)});
 }
 function compression(cut,time){
-  return min(1,max(0,cut.p.depth-cut.wave));
+  return min(1,max(0,(cut.p.depth-cut.from)/(cut.wave+1-cut.from)));
 }
 function liveRow(k){
   const y=row(k);
@@ -98,6 +98,10 @@ function preparePull(p){
   p.catchTime=releaseTime;
   p.distance=0;
   p.depth=0;
+  buildStreams(p);
+  p.duration=windDuration(p);
+}
+function buildStreams(p){
   p.streams=[];
   const byColumn=Array(SIDE);
   let i=0;
@@ -114,39 +118,87 @@ function preparePull(p){
       stream.end++;
     }
   }
-  p.duration=2/.75/save.speed*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
 }
-function pullTick(p,t,dt){
-  // All the loops of a wave contract together. Commit whole waves to the
-  // grid, but interpolate the counter and the cloth between them.
+function windDuration(p){
+  return 2/.75/save.speed*min(2.6,.16+Math.sqrt(p.cells.length)*.043+p.ends.length*.019);
+}
+// A shared row clock keeps concurrent colors in step. A new reel can
+// join partway through a row without changing the existing reel's depth.
+function rowRate(p){
+  const f=p.depth/p.ends.length;
+  return (.68+1.92*f*(1-f))*p.ends.length/p.duration;
+}
+
+// Keep the partly wound row and all finished stitches. Newly uncovered
+// columns join this very row, sharing whatever capacity is still free.
+function widenPull(p,extra,removed){
+  const wave=Math.floor(p.depth);
+  const current=p.cells.slice(p.wound,p.ends[wave]);
+  const room=state.rack[p.slot].left-(p.depth>wave?current.length:0);
+  if(room<=0)return;
+  const base=state.grid.length-SIDE;
+  const added=p.depth>wave?fitWave(extra,room):extra;
+  const roots=current.map(k=>base+column(k)).concat(added).sort((a,b)=>a-b);
+  const next=columnWaves(state.grid,p.c,roots,state.rack[p.slot].left);
+  const original=k=>k-removed[column(k)]*SIDE;
+  const old=new Map(p.streams.map(s=>[s.first,s]));
+  p.cells.length=p.wound;
+  p.cells.push(...next.cells.map(original));
+  p.ends.length=wave;
+  p.ends.push(...next.ends.map(n=>n+p.wound));
+  buildStreams(p);
+  for(const s of p.streams){
+    const prev=old.get(s.first);
+    if(prev){
+      s.off=prev.off;
+      s.flight=prev.flight;
+      s.joined=prev.joined;
+    }else s.joined=phase.t;
+  }
+  // A short final row can reassign the last available stitches.
+  // Release any strand that no longer has another loop to wind.
+  releaseFinishedStreams(p);
+  if(p.nextWave>wave){
+    for(const k of added)addCut(original(k),p,wave,p.depth);
+    p.partial={wave,depth:p.depth,value:p.progress};
+  }
+  p.duration=windDuration(p);
+}
+function releaseFinishedStreams(p){
+  for(const s of p.streams){
+    if(s.end>p.depth||s.off!==undefined)continue;
+    s.off=phase.t;
+    const dx=clothX+(s.x+.5)*pitch-sx(p.slot);
+    const dy=p.magnet?max(0,SIDE+layers()-liveRow(s.last))*pitch:0;
+    const span=Math.hypot(dx,dy);
+    s.flight=min(releaseTime,.27+.00122*span+.023*Math.sin(.32*s.x));
+  }
+}
+function pullTick(p,rows,dt){
   const previous=p.depth;
-  const u=min(1,t/p.duration);
-  p.depth=(.68*u+.32*smooth(u))*p.ends.length;
+  // Snap simultaneous crossings before inspecting newly exposed colors.
+  const boundary=Math.floor(previous)+1;
+  p.depth=previous+rows>=boundary-1e-9?boundary:previous+rows;
   const complete=Math.floor(p.depth);
   if(complete>Math.floor(previous)){
-    for(const s of p.streams){
-      if(s.end>complete||s.off!==undefined)continue;
-      const part=(s.end-previous)/(p.depth-previous);
-      // Timestamp the crossing within the frame, independently of FPS.
-      s.off=s.end===p.ends.length?p.start+p.duration:phase.t-dt*(1-part);
-      const dx=clothX+(s.x+.5)*pitch-sx(p.slot);
-      const dy=p.magnet?max(0,SIDE+layers()-liveRow(s.last))*pitch:0;
-      const span=Math.hypot(dx,dy);
-      s.flight=min(releaseTime,.27+.00122*span+.023*Math.sin(.32*s.x));
-    }
+    releaseFinishedStreams(p);
     if(complete===p.ends.length){
-      p.catchTime=max(...p.streams.map(s=>s.off+s.flight))-(p.start+p.duration);
+      p.finished=phase.t;
+      p.catchTime=max(...p.streams.map(s=>s.off+s.flight))-p.finished;
     }
   }
   const end=complete?p.ends[complete-1]:0;
   const next=p.ends[complete]??end;
-  while(p.nextWave<=complete&&p.nextWave<p.ends.length){
+  while(p.nextWave<p.depth){
     const wave=p.nextWave++;
     const start=wave?p.ends[wave-1]:0;
     for(let i=start;i<p.ends[wave];i++)addCut(p.cells[i],p,wave);
   }
   windThrough(state,phase.shifts,p,end);
-  const value=lerp(end,next,p.depth-complete);
+  const split=p.partial;
+  const value=split?.wave===complete?
+    lerp(split.value,next,(p.depth-split.depth)/(complete+1-split.depth)):
+    lerp(end,next,p.depth-complete);
   const speed=(value-p.progress)/max(.001,dt);
   p.flow=lerp(p.flow,speed,1-Math.exp(-dt*14));
   p.progress=value;
@@ -165,7 +217,7 @@ function coast(p,age){
   return p.omega*.26*(1-Math.exp(-age/.26))+4.2*smooth(min(1,age/p.catchTime));
 }
 function pullEnd(p){
-  return p.start+p.duration+p.catchTime;
+  return p.finished===undefined?Infinity:p.finished+p.catchTime;
 }
 
 // Build the curve in cloth coordinates, then measure the actual distance
@@ -235,9 +287,9 @@ function filament(a,b,tx,ty,x,wave,power,travel,release){
 function waterfalls(p){
   const now=phase.t+(p.fastForward||0);
   const t=now-p.start;
-  if(t>=p.duration+p.catchTime||t<=-launchTime)return;
+  if(now>=pullEnd(p)||t<=-launchTime)return;
   const travel=smooth(min(1,1+t/launchTime));
-  const age=max(0,t-p.duration),turn=coast(p,age);
+  const age=now-(p.finished??now),turn=coast(p,age);
   const distance=p.distance+turn*10;
   const c=yarn[p.c],power=1-Math.exp(-p.flow/85);
   const targetX=sx(p.slot)+Math.sin(p.angle+turn)*4,targetY=rackY-7;
@@ -254,7 +306,9 @@ function waterfalls(p){
     const head=stream.first-SIDE*min(stream.end-stream.start-1,Math.floor(offset));
     const y=p.magnet?liveRow(head)+.72-layers():SIDE-.28;
     const a=clothX+(x+.5)*pitch,b=clothY+max(.6,min(SIDE-.15,y))*pitch;
-    strands.push(filament(a,b,targetX,targetY,x,wave,power,travel,release));
+    const reach=stream.joined===undefined?travel:
+      min(travel,smooth(min(1,(phase.t-stream.joined)/.14)));
+    if(reach>release)strands.push(filament(a,b,targetX,targetY,x,wave,power,reach,release));
   }
   const n=strands.length;
   if(!n)return;

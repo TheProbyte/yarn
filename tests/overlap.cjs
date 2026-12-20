@@ -8,6 +8,50 @@ const {execFileSync}=require('node:child_process');
     await page.addInitScript(()=>window.requestAnimationFrame=()=>0);
     await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:execFileSync('unzip',['-p','build/LoopyLoom.apk','assets/index.html'])}));
     await page.goto('https://loom.invalid/');
+    // Red is already winding on the right. On the left, three orange
+    // stitches cover another red run, with blue blocking its upper end.
+    for(const capacity of [32,48]){
+      for(const speed of [.1,1,5]){
+        const stats=await page.evaluate(({capacity,speed})=>{
+          start(0);setSpeed(speed);
+          const grid=state.grid,right=grid.length-1,left=right-60;
+          grid.fill(null);
+          for(let i=0;i<32;i++)grid[right-i*SIDE]='r';
+          for(let i=0;i<3;i++)grid[left-i*SIDE]='o';
+          for(let i=3;i<19;i++)grid[left-i*SIDE]='r';
+          grid[left-19*SIDE]='b';
+          grid[left-20*SIDE]='r';
+          state.remaining=53;
+          state.rack[0]={c:'r',size:capacity,left:capacity};
+          state.rack[1]={c:'o',size:3,left:3};
+          makeRoll();advance();
+          const plan=phase.plans[0];
+          let joined=false,bothMoving=false,monotone=true,early=false;
+          for(let i=0;i<5000&&phase;i++){
+            const covered=grid[left]==='o',before=plan.progress;
+            update(1/60);
+            if(before>plan.progress+1e-6)monotone=false;
+            const live=plan.streams.some(s=>s.x===column(left));
+            if(grid[left]==='o'&&live)early=true;
+            if(covered&&grid[left]==='r'){
+              joined=live&&plan.wound>0&&plan.wound<32;
+              draw();
+            }
+            if(!bothMoving&&plan.wound<capacity&&grid[left-17*SIDE]===null&&grid[right]==='r'){
+              bothMoving=true;
+              draw();
+            }
+          }
+          const rest=grid.filter(Boolean);
+          return {joined,bothMoving,monotone,early,remaining:state.remaining,
+            count:rest.length,blue:rest.filter(c=>c==='b').length,
+            distinct:new Set(plan.cells).size,done:!phase&&!state.rack.some(Boolean)};
+        },{capacity,speed});
+        assert.deepEqual(stats,{joined:true,bothMoving:true,monotone:true,early:false,
+          remaining:50-capacity,count:50-capacity,blue:1,distinct:capacity,done:true});
+      }
+    }
+    await page.evaluate(()=>{start(0);setSpeed(1);});
     const result=await page.evaluate(()=>{
       function step(n){for(let i=0;i<n;i++)update(.025);draw();}
       pick(2);step(40);
