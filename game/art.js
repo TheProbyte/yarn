@@ -147,16 +147,17 @@ function icon(type,x,y,s=1) {
     }
   });
 }
-function numbered(sp,x,y,s=1,small=false,pulling=false){
+function numbered(sp,x,y,s=1,small=false,pulling=null){
   const full=1-sp.left/sp.size;
-  spool(x,y,sp.c,s,small?.68+.32*full:1,0);
+  const tray=Number(small);
+  spool(x,y,sp.c,s,lerp(1,.68+.32*full,tray),0);
   const n=String(sp.left*UNITS);
   if(small){
     if(pulling){
       // Turn the rim in perspective around a fixed axle. The counter
       // stays still while the yarn guide traverses the barrel.
       local(x,y,s,()=>{
-        const angle=clock*10;
+        const angle=pulling.angle;
         for(let j=0;j<4;j++){
           const a=angle+j*Math.PI/2,u=Math.cos(a),v=Math.sin(a);
           ctx.beginPath();ctx.moveTo(11*u,-23+4.1*v);ctx.lineTo(20*u,-23+7*v);
@@ -172,7 +173,13 @@ function numbered(sp,x,y,s=1,small=false,pulling=false){
         }
       });
     }
-    label(n,x,y+13,n.length>3?11.5:13.5,cream,'#33291d',3);
+    const countSize=sp.left===0?18:n.length>3?11.5:13.5;
+    label(n,x,y+lerp(3*s,13,tray),lerp((n.length>3?17:20)*s,countSize,tray),cream,'#33291d',3);
+    if(pulling&&sp.left){
+      const frac=1-sp.left/sp.size;
+      rect(x-14,y+21,28,2.6,1.3,'#532f20');
+      if(frac>0)rect(x-14,y+21,28*frac,2.6,1.3,'#fff1a0');
+    }
   }else{
     label(n,x,y+3*s,(n.length>3?17:20)*s,'#fff9de','#35291e',3.6*s);
   }

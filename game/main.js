@@ -10,6 +10,7 @@ try {
 }catch{}
 let level,state,mode='',targets=[],hint=null,bursts=[],chimes;
 let phase=null,flights=[],clothX,clothY,size,rackY,rowY,rowStep,toolY,background,pitch;
+let departures=[];
 let then=0,clock=0,scheduled=false;
 const center=195,sx=i=>center+(i-(CAPACITY-1)/2)*51,laneX=i=>55+70*i;
 const rowPos=i=>rowY+i*rowStep;
@@ -39,7 +40,7 @@ function start(n,resume=false){
   }
   state.remaining=state.grid.filter(Boolean).length;
   rearrange=null;magnetQueued=false;
-  flights=[];phase=null;hint=null;bursts=[];mode='';
+  departures=[];flights=[];phase=null;hint=null;bursts=[];mode='';
   if(pitch)makeRoll();
   if(!state.remaining){mode='won';save.unlocked=max(level+1,save.unlocked);}
   else advance();
@@ -67,6 +68,42 @@ function tone(note=0,duration=.12,volume=.05,delay=0){
   g.gain.exponentialRampToValueAtTime(.0001,t+duration);
   o.connect(g);g.connect(chimes.destination);o.start(t);o.stop(t+duration);
 }
+// Reuse a short noise sample. Overlapping, softly enveloped strokes give
+// the thread texture without leaving an oscillator running between moves.
+let fibers;
+function brush(power){
+  if(!save.sound||!chimes)return;
+  if(!fibers){
+    fibers=chimes.createBuffer(1,Math.ceil(chimes.sampleRate*.4),chimes.sampleRate);
+    const data=fibers.getChannelData(0),rand=randomSource(93);
+    for(let i=0;i<data.length;i++)data[i]=rand()*2-1;
+  }
+  const src=chimes.createBufferSource(),filter=chimes.createBiquadFilter();
+  const gain=chimes.createGain(),t=chimes.currentTime;
+  src.buffer=fibers;
+  filter.type='bandpass';filter.frequency.value=570+power*680;filter.Q.value=.84;
+  gain.gain.setValueAtTime(0,t);
+  gain.gain.linearRampToValueAtTime(.027+.045*power,t+.045);
+  gain.gain.linearRampToValueAtTime(0,t+.18);
+  src.connect(filter);filter.connect(gain);gain.connect(chimes.destination);
+  src.start(t,Math.random()*.18,.19);
+}
+function windingSound(pull){
+  let flow=0;
+  for(const p of pull.plans)if(p.wound<p.cells.length)flow+=p.flow;
+  if(!flow)return;
+  const power=1-Math.exp(-flow/100);
+  if(pull.t>=pull.nextBrush){
+    brush(power);
+    pull.nextBrush=pull.t+.105;
+  }
+  if(pull.t>=pull.nextClick){
+    const step=pull.beat++%8;
+    tone(-19+(step%2)*3,.045,.018+.011*power);
+    if(step%4===0)tone(step?0:-5,.19,.013);
+    pull.nextClick=pull.t+.16-.085*power;
+  }
+}
 function burst(x,y,color,n=10){
   for(let i=0;i<Math.ceil(n/6);i++)bursts.push({x,y,c:i%2?color:cream,dx:(Math.random()-.5)*136,dy:-20-Math.random()*92,t:0,r:1+Math.random()*1.8});
 }
@@ -88,8 +125,8 @@ function pick(col){
 function beginPull(plans){
   plans.forEach(preparePull);
   const duration=max(...plans.map(p=>p.duration));
-  for(const p of plans){p.duration=duration;p.start=0;}
-  phase={kind:'pull',plans,t:-launchTime,d:duration+releaseTime,beat:-1,
+  for(const p of plans)p.start=0;
+  phase={kind:'pull',plans,t:-launchTime,d:duration+releaseTime,beat:0,nextClick:0,nextBrush:0,
     magnet:!!plans[0].magnet,source:state.grid.slice(),
     cuts:Array.from({length:SIDE},()=>[]),shifts:new Uint16Array(state.grid.length)};
 }
@@ -99,10 +136,12 @@ function joinPulls(){
   if(phase&&(phase.kind!=='pull'||phase.magnet))return;
   const rack=state.rack.slice();
   for(const f of flights)rack[f.slot]=null;
+  // Avoid copying the whole roll on every beat if all reels are busy.
+  for(const p of phase?.plans||[])if(p.wound<p.cells.length)rack[p.slot]=null;
+  if(!rack.some(Boolean))return;
   const grid=state.grid.slice();
   const removed=new Uint16Array(SIDE);
   for(const p of phase?.plans||[]){
-    if(p.wound<p.cells.length)rack[p.slot]=null;
     for(let i=0;i<p.wound;i++)removed[column(p.cells[i])]++;
     // A stitch may only be promised to one reel.
     for(let i=p.wound;i<p.cells.length;i++)grid[grid.length-SIDE+column(p.cells[i])]=null;
@@ -142,20 +181,51 @@ function advance(){
     save.unlocked=max(level+1,save.unlocked);
     for(let i=0;i<8;i++)burst(center+Math.cos(i)*size*.4,clothY+size/2+Math.sin(i)*size*.4,yarn['yagrobwy'[i]],19);
     [0,4,7,12,16].forEach((n,i)=>tone(n,.65,.09,i*.09));
-    phase={kind:'celebrate',t:0,d:.72};
+    phase={kind:'celebrate',t:0,d:1.08,chart:pattern(level)};
   }else if(stuck(state))mode='stuck';
   hint=null;
   persist();
 }
-function finishPull(done){
-  paintStrips(done,true);
-  for(const p of done.plans){
-    if(!state.rack[p.slot]){
-      burst(sx(p.slot),rackY,yarn[p.c],12);tone(12,.21);
+// The game frees the slot immediately. Let its visual reel catch the
+// last curl and lift out independently, even during a longer cascade.
+function finishReel(p,sp){
+  const full=!state.rack[p.slot];
+  if(full)departures.push({p,sp:{...sp,left:0},age:0});
+  if(p.magnet)delete state.magnetSlot;
+}
+function reelEffects(dt){
+  for(const e of departures){
+    const before=e.age;
+    e.age+=dt;
+    if(before<releaseTime&&e.age>=releaseTime){
+      tone(7,.26,.047);tone(12,.36,.04,.068);
+      burst(sx(e.p.slot),rackY,yarn[e.p.c],7);
     }
+  }
+  departures=departures.filter(e=>e.age<releaseTime+.29);
+}
+function drawReleases(){
+  for(const {p,sp,age} of departures){
+    const x=sx(p.slot),u=min(1,max(0,(age-releaseTime)/.29));
+    const occupied=state.rack[p.slot]&&!flights.some(f=>f.slot===p.slot);
+    if(occupied)continue;
+    ctx.save();
+    if(u>0){
+      ctx.globalAlpha=1-u;
+      oval(x,rackY,16+8*u,17+8*u,null,'#fff1a5',2.8*(1-u));
+    }
+    const size=.67*(1+.15*Math.sin(min(1,u*2)*Math.PI))*(1-smooth(u));
+    if(size>.04){
+      ctx.globalAlpha=1-smooth(u);
+      local(x,rackY-3-14*ease(u),size,()=>{
+        numbered(sp,0,0,1,true,{angle:p.angle+age*10});
+      },u*.35);
+    }
+    ctx.restore();
   }
 }
 function update(dt){
+  reelEffects(dt);
   if(rearrange){
     rearrange.t+=dt/.42;
     if(rearrange.t>=1)rearrange=null;
@@ -176,15 +246,13 @@ function update(dt){
       const before=state.remaining;
       for(const p of phase.plans){
         if(phase.t<p.start||p.wound===p.cells.length)continue;
+        const sp=state.rack[p.slot];
+        if(!p.nextWave)tone(-5,.14,.03);
         pullTick(p,phase.t-p.start,dt);
-        if(p.wound===p.cells.length&&p.magnet)delete state.magnetSlot;
+        if(p.wound===p.cells.length)finishReel(p,sp);
       }
       if(state.remaining!==before)joinPulls();
-      const beat=Math.floor(phase.t/.085);
-      if(beat!==phase.beat){
-        phase.beat=beat;
-        if(phase.t<phase.d-releaseTime)tone([-12,-8,-5,0,-5,-1,2,4][beat%8],.08,.023);
-      }
+      windingSound(phase);
     }
     if(phase.kind==='merge'&&!phase.popped&&phase.t>=phase.d*.72){
       phase.popped=true;
@@ -194,7 +262,7 @@ function update(dt){
     }
     if(phase.t>=phase.d){
       const done=phase;phase=null;
-      if(done.kind==='pull')finishPull(done);
+      if(done.kind==='pull')paintStrips(done,true);
       if(done.kind==='merge')merge(state.rack,done.group);
       if(done.kind==='celebrate')mode='won';
       else advance();
@@ -222,10 +290,18 @@ function board(){
     if(!sp||group?.includes(slot)||flights.some(f=>f.slot===slot))return;
     const p=plans.find(p=>p.slot===slot&&p.wound<p.cells.length);
     const x=sx(slot);
-    if(p)rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',2);
+    const age=p?phase.t-p.start:0;
+    const winding=p&&age>=0;
+    const tug=winding?Math.sin(age*30)*Math.exp(-age*9):0;
+    if(p){
+      const power=1-Math.exp(-p.flow/85);
+      rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',1.5+power);
+      oval(x,rackY+17,16+power*2,3,'#8d471d66');
+    }
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    numbered(p?{...sp,left}:sp,x,rackY-3,.67,true,p&&phase.t>=p.start);
+    numbered(p?{...sp,left}:sp,x,rackY-3-3*tug,.67+.045*tug,true,winding?p:null);
   });
+  drawReleases();
   if(group)merging(group,phase.t/phase.d);
   const zoom=min(.94,rowStep/66);
   const point=level===0&&state.remaining===state.grid.length&&!state.rack.some(Boolean)?
@@ -259,7 +335,9 @@ function board(){
   }
   for(const {slot,x,y,t} of flights){
     const u=smooth(t),a=lerp(x,sx(slot),u),b=lerp(y,rackY-3,u)-36*Math.sin(t*Math.PI);
-    numbered(state.rack[slot],a,b,lerp(zoom,.67,u));
+    const arc=Math.sin(Math.PI*t);
+    local(a,b,1,()=>numbered(state.rack[slot],0,0,lerp(zoom,.67,u),u),
+      arc*(sx(slot)-x)*.0017);
   }
   if(hint&&!mode){
     button(center,rowPos(2),330,39);
@@ -330,8 +408,16 @@ function magnetPicker(){
 function dialog(){
   targets=[];
   if(mode==='magnet'){magnetPicker();return;}
-  const album=mode==='album',settings=mode==='settings',win=mode==='won',lost=mode==='stuck';
+  const knitting=phase?.kind==='celebrate';
+  const reveal=knitting?phase.t/phase.d:1;
+  const album=mode==='album',settings=mode==='settings',win=knitting||mode==='won',lost=mode==='stuck';
   const height=album?514:settings?432:win?436:336,y=H/2-height/2;
+  if(knitting){
+    ctx.save();
+    const enter=smooth(min(1,reveal*4));
+    ctx.globalAlpha=enter;
+    ctx.translate(0,(1-enter)*32);
+  }
   rect(0,0,W,H,0,'#201b11a8');
   button(center,H/2,342,height,'#fff2cf','#744624',28);
   function choice(text,dy,fn,green=false){
@@ -356,10 +442,22 @@ function dialog(){
   }else if(win){
     title('All unraveled!');
     wood(95,y+69,200,200,11);
-    picture(pattern(level),103,y+77,184);
+    if(knitting){
+      const d=184/SIDE;
+      // Diagonal rows of loops settle into the keepsake from the bottom.
+      phase.chart.forEach((c,k)=>{
+        const u=column(k),v=row(k);
+        const f=min(1,max(0,(reveal*1.52-.16-(SIDE-1-v+.28*u)/SIDE)*12));
+        if(!f)return;
+        const scale=smooth(f)+.17*Math.sin(f*Math.PI);
+        stitchAt(c,103+(u+.5-scale/2)*d,y+77+(v+.5-scale/2)*d+7*(1-f),d*scale);
+      });
+    }else picture(pattern(level),103,y+77,184);
     sub(names[level%names.length],293,20);
+    if(knitting)ctx.globalAlpha=smooth(max(0,(reveal-.68)/.32));
     choice('Next level',338,()=>start(level+1),true);
     choice('Play again',396,()=>start(level));
+    if(knitting){ctx.restore();targets=[];}
   }else if(settings){
     title('Loopy Loom');
     sub('Tap a top spool to pull matching',82);
@@ -410,13 +508,13 @@ function draw(){
   cloth();board();
   for(const b of bursts){ctx.globalAlpha=.26*(1-b.t/.48);sparkle(b.x,b.y,b.r,b.c);}
   ctx.globalAlpha=1;
-  if(mode)dialog();
+  if(mode||phase?.kind==='celebrate')dialog();
 }
 function frame(time){
   scheduled=false;
   const dt=min(.05,(time-then)/1000);then=time;clock+=dt;
   update(dt);draw();
-  if(phase||flights.length||rearrange||bursts.length||hint)wake();
+  if(phase||flights.length||rearrange||departures.length||bursts.length||hint)wake();
 }
 function wake(){
   if(!scheduled){scheduled=true;requestAnimationFrame(frame);}
