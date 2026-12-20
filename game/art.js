@@ -173,7 +173,21 @@ function numbered(sp,x,y,s=1,small=false,pulling=null){
         }
       });
     }
-    const countSize=sp.left===0?18:n.length>3?11.5:13.5;
+    if(pulling?.wind!==undefined){
+      const f=smooth(min(1,max(0,(pulling.wind-.21)*1.65)));
+      ctx.save();
+      ctx.globalAlpha*=max(0,1-f*2);
+      label('0',x,y+18,18,cream,'#33291d',3);
+      ctx.restore();
+      if(f>.35){
+        ctx.save();ctx.globalAlpha*=(f-.35)/.65;
+        ctx.beginPath();ctx.moveTo(-7,14);ctx.lineTo(-2,19);ctx.lineTo(8,9);
+        finish(null,'#523417',6);finish(null,'#fff5bd',3.5);
+        ctx.restore();
+      }
+      return;
+    }
+    const countSize=n.length>3?11.5:13.5;
     label(n,x,y+lerp(3*s,13,tray),lerp((n.length>3?17:20)*s,countSize,tray),cream,'#33291d',3);
     if(pulling&&sp.left){
       const frac=1-sp.left/sp.size;

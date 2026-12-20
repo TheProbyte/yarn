@@ -7,7 +7,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const column=k=>k%SIDE;
 const row=k=>Math.floor(k/SIDE);
 const layers=()=>state.grid.length/SIDE-SIDE;
-const launchTime=.32,releaseTime=.23;
+const launchTime=.32,releaseTime=.68;
 function makeRoll(){
   tile=2*max(4,Math.round(pitch*scale/2));
   const w=SIDE*tile,h=state.grid.length/SIDE*tile;
@@ -94,6 +94,8 @@ function preparePull(p){
   p.nextWave=0;
   p.flow=0;
   p.angle=0;
+  p.omega=0;
+  p.catchTime=releaseTime;
   p.distance=0;
   p.depth=0;
   p.streams=[];
@@ -117,9 +119,25 @@ function preparePull(p){
 function pullTick(p,t,dt){
   // All the loops of a wave contract together. Commit whole waves to the
   // grid, but interpolate the counter and the cloth between them.
+  const previous=p.depth;
   const u=min(1,t/p.duration);
   p.depth=(.68*u+.32*smooth(u))*p.ends.length;
   const complete=Math.floor(p.depth);
+  if(complete>Math.floor(previous)){
+    for(const s of p.streams){
+      if(s.end>complete||s.off!==undefined)continue;
+      const part=(s.end-previous)/(p.depth-previous);
+      // Timestamp the crossing within the frame, independently of FPS.
+      s.off=s.end===p.ends.length?p.start+p.duration:phase.t-dt*(1-part);
+      const dx=clothX+(s.x+.5)*pitch-sx(p.slot);
+      const dy=p.magnet?max(0,SIDE+layers()-liveRow(s.last))*pitch:0;
+      const span=Math.hypot(dx,dy);
+      s.flight=min(releaseTime,.27+.00122*span+.023*Math.sin(.32*s.x));
+    }
+    if(complete===p.ends.length){
+      p.catchTime=max(...p.streams.map(s=>s.off+s.flight))-(p.start+p.duration);
+    }
+  }
   const end=complete?p.ends[complete-1]:0;
   const next=p.ends[complete]??end;
   while(p.nextWave<=complete&&p.nextWave<p.ends.length){
@@ -133,67 +151,116 @@ function pullTick(p,t,dt){
   p.flow=lerp(p.flow,speed,1-Math.exp(-dt*14));
   p.progress=value;
   const speedFactor=1-Math.exp(-p.flow/85);
-  const motion=dt*min(1.5,Math.sqrt(save.speed));
-  p.angle+=motion*(6.5+10*speedFactor);
-  p.distance+=motion*(68+95*speedFactor);
+  const rate=min(1.5,Math.sqrt(save.speed));
+  p.omega=rate*(6.5+10*speedFactor);
+  p.angle+=dt*p.omega;
+  p.distance+=dt*rate*(68+95*speedFactor);
 }
 
-// Trace the same curve during launch, winding and release. Only the two
-// endpoints travel along it, so the tail follows the curls into the reel.
+// The shaft keeps travelling after the last stitch leaves the cloth.
+// Integrate a decaying velocity so the rim, the highlights and the curl
+// keep moving together, even on the last few frames of a slow pull.
+function coast(p,age){
+  if(age<=0)return 0;
+  return p.omega*.26*(1-Math.exp(-age/.26))+4.2*smooth(min(1,age/p.catchTime));
+}
+function pullEnd(p){
+  return p.start+p.duration+p.catchTime;
+}
+
+// Build the curve in cloth coordinates, then measure the actual distance
+// along the curls. Feed in from one end and draw back from the other.
+// The canvas is drawn one filament at a time. Reuse its sample buffer
+// instead of allocating hundreds of short-lived points on each frame.
+const samples=Array.from({length:80},()=>({x:0,y:0,d:0}));
+function filament(a,b,tx,ty,x,wave,power,travel,release){
+  const dx=tx-a,dy=ty-b,L=Math.hypot(dx,dy);
+  const dir=dx/L,rise=dy/L,reach=min(1,L/100);
+  const drop=min(33,dy*.52),side=x*.29+L*.013;
+  const count=min(samples.length-1,14+Math.ceil(L/9));
+  const points=samples;
+  let distance=0;
+  for(let j=0;j<=count;j++){
+    const u=j/count,v=1-u;
+    // The first bend points out of the fabric. Further along the thread,
+    // adjacent strands share a rolling wave travelling toward the reel.
+    const bend=min(.56,46/L);
+    const f=u<bend?u*u/(bend*(2-bend)):(2*u-bend)/(2-bend);
+    const lift=1-(1-min(1,u/bend))**2;
+    const r=(1-f)*L*.049+wave;
+    const sway=Math.sin(side-wave*.87+u*5);
+    const envelope=Math.sin(Math.PI*u);
+    const ripple=(Math.sin(r)+.28*Math.sin(1.78*r+side*v))*(4+power*2.4);
+    const curl=5.6*Math.sin(Math.PI*min(1,u/bend))**2*sway;
+    let X=a+dx*f+curl+envelope*(rise*ripple+v*3*sway);
+    let Y=b+drop*lift+(dy-drop)*f+envelope*reach*(dir*ripple+v*2.4*sway);
+    if(j){
+      const prev=points[j-1];
+      distance+=Math.hypot(X-prev.x,Y-prev.y);
+    }
+    points[j].x=X;points[j].y=Y;points[j].d=distance;
+  }
+  const start=release*distance,end=travel*distance;
+  const path=new Path2D();
+  let px,py,first=true;
+  function point(A,B,d){
+    const span=max(.0001,B.d-A.d);
+    const f=(d-A.d)/span;
+    let X=lerp(A.x,B.x,f),Y=lerp(A.y,B.y,f);
+    // The loose end swings out and folds back as tension transfers
+    // to the reel. Keep the rest of the strand on its original path.
+    const behind=d-start;
+    if(release>0&&behind<78){
+      const flex=Math.sin(Math.PI*release)*(1-behind/78)**2;
+      const phase=release*5.7+side*.082-behind*.068;
+      const drift=flex*(8+4*reach)*Math.sin(phase);
+      X+=rise*drift+flex*dir*5*Math.cos(phase);
+      Y-=dir*drift-flex*rise*5*Math.cos(phase);
+    }
+    if(first){
+      path.moveTo(X,Y);first=false;
+    }else path.quadraticCurveTo(px,py,(px+X)*.5,(py+Y)*.5);
+    px=X;py=Y;
+  }
+  for(let i=1;i<=count;i++){
+    const A=points[i-1],B=points[i];
+    if(B.d<start)continue;
+    if(first)point(A,B,start);
+    point(A,B,min(B.d,end));
+    if(B.d>=end)break;
+  }
+  path.lineTo(px,py);
+  return {path,x,a,b,px,py,release,run:start};
+}
 function waterfalls(p){
-  const t=phase.t-p.start;
-  if(t>=p.duration+releaseTime||t<=-launchTime)return;
+  const now=phase.t+(p.fastForward||0);
+  const t=now-p.start;
+  if(t>=p.duration+p.catchTime||t<=-launchTime)return;
   const travel=smooth(min(1,1+t/launchTime));
+  const age=max(0,t-p.duration),turn=coast(p,age);
+  const distance=p.distance+turn*10;
   const c=yarn[p.c],power=1-Math.exp(-p.flow/85);
-  const targetX=sx(p.slot)+Math.sin(p.angle)*3,targetY=rackY-8;
-  const seconds=p.duration/p.ends.length, strands=[];
-  const wave=p.distance*.061+min(0,t)*7+p.slot;
+  const targetX=sx(p.slot)+Math.sin(p.angle+turn)*4,targetY=rackY-7;
+  const strands=[],wave=distance*.061+min(0,t)*7+p.slot;
   const dark=shade(c,-.42),light=shade(c,.52);
   for(const stream of p.streams){
     if(p.depth<stream.start)continue;
-    const tail=(p.depth-stream.end)*seconds+max(0,t-p.duration);
-    if(tail>=releaseTime)continue;
-    const release=smooth(max(0,tail/releaseTime));
+    const u=stream.off===undefined?0:max(0,(now-stream.off)/stream.flight);
+    if(u>=1)continue;
+    // Move immediately, accelerate through the free span, then slip
+    // around the bobbin. Long ends keep following the shorter ones.
+    const release=u*(.32+u*(1.96-1.28*u));
     const x=stream.x,offset=p.depth-stream.start;
     const head=stream.first-SIDE*min(stream.end-stream.start-1,Math.floor(offset));
     const y=p.magnet?liveRow(head)+.72-layers():SIDE-.28;
     const a=clothX+(x+.5)*pitch,b=clothY+max(.6,min(SIDE-.15,y))*pitch;
-    const dx=targetX-a,dy=targetY-b;
-    const length=Math.hypot(dx,dy);
-    const drop=min(31,dy*.49);
-    const bend=min(.45,drop/(length+1)*1.6);
-    const curl=x*.34+length*.014-wave;
-    const swing=(3+power*2)*Math.sin(curl)+1.7*Math.sin(curl*.7-wave*.41);
-    const steps=9+Math.ceil(length/13);
-    const path=new Path2D();
-    let px,py,tipX,tipY;
-    for(let j=0;j<=steps;j++){
-      const u=lerp(release,travel,j/steps);
-      let X,Y;
-      if(u<bend){
-        const f=u/bend;
-        X=a+swing*Math.sin(f*Math.PI*1.5)*smooth(f);
-        Y=b+drop*f;
-      }else{
-        const f=(u-bend)/(1-bend),v=1-f;
-        const r=length*v*.055+wave;
-        const envelope=Math.sin(f*Math.PI)*min(1,length/85);
-        // The travelling wave becomes shared as fibers twist together.
-        const ripple=Math.sin(r)+.32*Math.sin(1.85*r+x*.18*v);
-        X=a+dx*f-swing*v*v+envelope*ripple*min(9,dy*.075);
-        Y=b+drop+(dy-drop)*f+envelope*((4.4+power*2)*ripple+v*4*Math.sin(curl));
-      }
-      if(!j){path.moveTo(X,Y);tipX=X;tipY=Y;}
-      else path.quadraticCurveTo(px,py,(px+X)/2,(py+Y)/2);
-      px=X;py=Y;
-    }
-    path.lineTo(px,py);
-    strands.push({path,x,a,b,tipX,tipY,px,py,release});
+    strands.push(filament(a,b,targetX,targetY,x,wave,power,travel,release));
   }
   const n=strands.length;
   if(!n)return;
   const volume=strands.reduce((v,s)=>v+1-s.release,0);
-  const w=max(2.35,(3.4+7.2*power)/Math.pow(max(1,volume),.28));
+  const w=max(2.35,(3.4+6.4*power)/Math.pow(max(1,volume),.28))*
+    (1-.58*smooth(age/p.catchTime));
   const dyes=[shade(c,.15),c,shade(c,-.09),shade(c,.065)];
   ctx.save();
   // A tiny loop opens from the last V of each column under tension.
@@ -225,15 +292,16 @@ function waterfalls(p){
   ctx.strokeStyle=light;ctx.lineWidth=max(.78,w*.27);
   ctx.setLineDash([3.3,5.8]);
   for(const s of strands){
-    ctx.lineDashOffset=-p.distance+s.x*.85;
+    ctx.lineDashOffset=s.run-distance+s.x*.85;
     ctx.stroke(s.path);
   }
   ctx.setLineDash([]);ctx.globalAlpha=1;
   ctx.translate(0,w*.18);
   for(const s of strands){
-    if(travel<1||s.release){
-      const X=s.release?s.tipX:s.px,Y=s.release?s.tipY:s.py;
-      dot(X,Y,w*.61,c,dark,.7);dot(X-w*.12,Y-w*.16,w*.22,light);
+    if(travel<1){
+      const X=s.px,Y=s.py;
+      const r=w*.56;
+      dot(X,Y,r,c,dark,.5);dot(X-r*.23,Y-r*.28,r*.36,light);
     }
   }
   ctx.restore();

@@ -21,7 +21,7 @@ function setSpeed(speed){
       if(phase.t>p.start)p.start=phase.t-(phase.t-p.start)*ratio;
       p.duration*=ratio;
     }
-    phase.d=max(...phase.plans.map(p=>p.start+p.duration))+releaseTime;
+    phase.d=max(...phase.plans.map(pullEnd));
   }
   save.speed=speed;
   speedControl.value=speeds.indexOf(speed);
@@ -145,6 +145,11 @@ function pick(col){
     paintStrips(phase,true);
     phase=null;
   }
+  // If this well was just freed, bring the outgoing curl home before
+  // the incoming spool lands. Game state and input timing stay unchanged.
+  for(const e of departures){
+    if(e.p.slot===slot)e.handoff={elapsed:0,remaining:e.p.catchTime+liftTime-e.age};
+  }
   flights.push({slot,col,x:laneX(col),y:rowY,t:0});
   hint=null;magnetQueued=false;tone(-10,.18);persist();
 }
@@ -181,7 +186,7 @@ function joinPulls(){
     preparePull(p);
     p.start=phase.t+launchTime;
     phase.plans.push(p);
-    phase.d=max(phase.d,p.start+p.duration+releaseTime);
+    phase.d=max(phase.d,pullEnd(p));
   }
 }
 function advance(){
@@ -212,40 +217,84 @@ function advance(){
   hint=null;
   persist();
 }
-// The game frees the slot immediately. Let its visual reel catch the
-// last curl and lift out independently, even during a longer cascade.
+// A short sweep of filtered air follows the last loose strand. It ends
+// on the same beat as the wrap, with no additional input or wait.
+function swish(seconds){
+  if(!save.sound||!chimes||!fibers)return;
+  const src=chimes.createBufferSource(),filter=chimes.createBiquadFilter();
+  const gain=chimes.createGain(),t=chimes.currentTime;
+  src.buffer=fibers;src.loop=true;
+  filter.type='bandpass';filter.Q.value=1.4;
+  filter.frequency.setValueAtTime(490,t);
+  filter.frequency.exponentialRampToValueAtTime(1700,t+seconds*.7);
+  filter.frequency.exponentialRampToValueAtTime(740,t+seconds);
+  gain.gain.setValueAtTime(0,t);
+  gain.gain.linearRampToValueAtTime(.062,t+seconds*.63);
+  gain.gain.linearRampToValueAtTime(0,t+seconds+.04);
+  src.connect(filter);filter.connect(gain);gain.connect(chimes.destination);
+  src.start(t);src.stop(t+seconds+.05);
+}
+const liftTime=.46;
 function finishReel(p,sp){
-  const full=!state.rack[p.slot];
-  if(full)departures.push({p,sp:{...sp,left:0},age:0});
+  if(!state.rack[p.slot]){
+    departures.push({p,sp:{...sp,left:0},age:max(0,phase.t-p.start-p.duration)});
+    swish(p.catchTime);
+  }
   if(p.magnet)delete state.magnetSlot;
 }
 function reelEffects(dt){
   for(const e of departures){
     const before=e.age;
     e.age+=dt;
-    if(before<releaseTime&&e.age>=releaseTime){
-      tone(7,.26,.047);tone(12,.36,.04,.068);
-      burst(sx(e.p.slot),rackY,yarn[e.p.c],7);
+    if(e.handoff){
+      const h=e.handoff;
+      h.elapsed+=dt;
+      const extra=max(0,h.remaining-.225)*smooth(min(1,h.elapsed/.225));
+      e.age+=extra-(e.p.fastForward||0);
+      e.p.fastForward=extra;
+    }
+    if(before<e.p.catchTime&&e.age>=e.p.catchTime){
+      tone(4,.21,.038);tone(11,.34,.037,.052);tone(16,.48,.024,.12);
     }
   }
-  departures=departures.filter(e=>e.age<releaseTime+.29);
+  departures=departures.filter(e=>e.age<e.p.catchTime+liftTime);
 }
 function drawReleases(){
   for(const {p,sp,age} of departures){
-    const x=sx(p.slot),u=min(1,max(0,(age-releaseTime)/.29));
-    const occupied=state.rack[p.slot]&&!flights.some(f=>f.slot===p.slot);
-    if(occupied)continue;
+    const x=sx(p.slot),catchAt=p.catchTime;
+    const u=min(1,max(0,(age-catchAt)/liftTime));
+    const wind=min(1,age/catchAt);
+    const angle=p.angle+coast(p,age);
+    // Preserve the reel's size and angular velocity across zero. Compress
+    // as the last wrap tightens, spring up, then taper into the empty well.
+    const coil=smooth(wind);
+    const press=.108*Math.exp(-Math.pow((age-catchAt)/.082,2));
+    const spring=Math.sin(Math.PI*smooth(min(1,u*1.7)));
+    const vanish=smooth(max(0,(u-.22)/.78));
+    if(state.rack[p.slot]&&!flights.some(f=>f.slot===p.slot))continue;
     ctx.save();
     if(u>0){
-      ctx.globalAlpha=1-u;
-      oval(x,rackY,16+8*u,17+8*u,null,'#fff1a5',2.8*(1-u));
+      ctx.globalAlpha=(1-u)**2*.8;
+      const ripple=18+9*ease(u);
+      oval(x,rackY,ripple,ripple*.8,null,'#fff4ae',2.1*(1-u));
     }
-    const size=.67*(1+.15*Math.sin(min(1,u*2)*Math.PI))*(1-smooth(u));
-    if(size>.04){
-      ctx.globalAlpha=1-smooth(u);
-      local(x,rackY-3-14*ease(u),size,()=>{
-        numbered(sp,0,0,1,true,{angle:p.angle+age*10});
-      },u*.35);
+    ctx.globalAlpha=1-smooth(min(1,u*1.4));
+    rect(x-21,rackY-22,42,46,13,'#ffdf79','#fff4be',1.5);
+    const size=.67*(1+.13*spring)*(1-vanish);
+    if(size>.025){
+      ctx.globalAlpha=1-vanish;
+      const lift=22*smooth(min(1,u*1.38));
+      local(x+Math.sin(angle)*1.5*coil,rackY-3+press*24-lift,size,()=>{
+        ctx.scale(1+press,1-press);
+        numbered(sp,0,0,1,true,{angle,wind});
+        // One continuous turn of yarn winds across the front of the barrel.
+        const c=yarn[sp.c],wrap=coil;
+        const h=-10+11*wrap;
+        ctx.beginPath();ctx.moveTo(-24,h-3);ctx.bezierCurveTo(-9,h+5,11,h+6,24,h-3);
+        ctx.globalAlpha*=Math.sin(Math.PI*wrap);
+        finish(null,shade(c,-.44),5.4);finish(null,shade(c,.22),3.9);
+        ctx.translate(0,-1);finish(null,shade(c,.66),1.1);
+      },.075*Math.sin(Math.PI*wind)+.2*spring);
     }
     ctx.restore();
   }
@@ -277,7 +326,10 @@ function update(dt){
         pullTick(p,phase.t-p.start,dt);
         if(p.wound===p.cells.length)finishReel(p,sp);
       }
-      if(state.remaining!==before)joinPulls();
+      if(state.remaining!==before){
+        phase.d=max(...phase.plans.map(pullEnd));
+        joinPulls();
+      }
       windingSound(phase);
     }
     if(phase.kind==='merge'&&!phase.popped&&phase.t>=phase.d*.72){
@@ -315,6 +367,7 @@ function board(){
   state.rack.forEach((sp,slot)=>{
     if(!sp||group?.includes(slot)||flights.some(f=>f.slot===slot))return;
     const p=plans.find(p=>p.slot===slot&&p.wound<p.cells.length);
+    const resting=!p&&plans.find(q=>q.slot===slot&&q.c===sp.c&&phase.t<pullEnd(q));
     const x=sx(slot);
     const age=p?phase.t-p.start:0;
     const winding=p&&age>=0;
@@ -325,7 +378,8 @@ function board(){
       oval(x,rackY+17,16+power*2,3,'#8d471d66');
     }
     const left=p?sp.left-Math.floor(p.progress-p.wound):sp.left;
-    numbered(p?{...sp,left}:sp,x,rackY-3-3*tug,.67+.045*tug,true,winding?p:null);
+    const reel=resting?{angle:resting.angle+coast(resting,phase.t-resting.start-resting.duration)}:null;
+    numbered(p?{...sp,left}:sp,x,rackY-3-3*tug,.67+.045*tug,true,winding?p:reel);
   });
   drawReleases();
   if(group)merging(group,phase.t/phase.d);

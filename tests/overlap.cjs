@@ -37,7 +37,7 @@ const {execFileSync}=require('node:child_process');
       let released=false,knitting=false;
       for(let i=0;i<400;i++){
         update(.025);
-        if(departures.some(e=>e.p.c==='r'&&e.age<releaseTime)&&!state.rack[1]){
+        if(departures.some(e=>e.p.c==='r'&&e.age<e.p.catchTime)&&!state.rack[1]){
           draw();
           released=state.rack[0]?.left>0;
         }
@@ -63,6 +63,46 @@ const {execFileSync}=require('node:child_process');
       const active=phase.plans[0];
       return state.rack[1]===null&&state.rack[0].left>0&&active.angle>0&&active.distance>0;
     }));
-    console.log('Concurrent reels, independent finishes, tail release and reward passed');
+    // Exactly two exposed loops, with very different distances to the
+    // same reel. Their release order must hold even on a slow screen.
+    for(const hz of [20,60,120]){
+      const result=await page.evaluate(hz=>{
+        start(0);
+        const last=state.grid.length-1;
+        state.grid.fill(null);
+        state.grid[last]=state.grid[last-SIDE+1]='b';
+        state.remaining=2;
+        state.rack[0]={c:'b',size:2,left:2};
+        makeRoll();advance();
+        const plan=phase.plans[0];
+        for(let i=0;i<5*hz&&!departures.length;i++)update(1/hz);
+        const [near,far]=plan.streams;
+        const ordered=near.off===far.off&&near.flight<far.flight;
+        const exact=Math.abs(far.off+far.flight-pullEnd(plan))<1e-6;
+        let visible=false,turn=0;
+        for(let i=0;i<hz*2&&phase?.kind==='pull';i++){
+          if(phase.t>near.off+near.flight){
+            visible=departures.length===1;
+            turn=coast(plan,phase.t-plan.start-plan.duration);
+            draw();
+          }
+          update(1/hz);
+        }
+        const caught=departures.length===1;
+        for(let i=0;i<hz;i++)update(1/hz);
+        return ordered&&exact&&visible&&turn>0&&caught&&!departures.length;
+      },hz);
+      assert(result,'Long tail must keep winding until caught at '+hz+' fps');
+    }
+    assert(await page.evaluate(()=>{
+      start(0);
+      pick(2);
+      for(let i=0;i<300&&!departures.length;i++)update(1/60);
+      const old=departures[0].p;
+      pick(0);
+      for(let i=0;i<14;i++){update(1/60);draw();}
+      return !departures.length&&state.rack[0]?.c==='r'&&old.fastForward>0;
+    }),'Reusing the slot must clear the old curl before landing');
+    console.log('Concurrent reels, staggered tails, slot reuse and reward passed');
   }finally{await browser.close();}
 })();

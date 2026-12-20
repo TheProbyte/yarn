@@ -12,7 +12,7 @@ Unravel 112 knitted scenes, from a frog on a lily pad to a mountain sunrise. Eac
 
 Use Android 8 or newer with an up-to-date Android System WebView. Open the APK from Downloads. If Android prompts you, allow your browser or file manager to install this app. You can turn that permission off again after installation.
 
-Version 11 uses the same signing certificate as earlier builds. Choose **Update** to keep your saved puzzle from versions 3–10, unlocked pictures and sound preference. Any spools beyond the seven new tray slots return to the supply with their remaining yarn counts.
+Version 12 uses the same signing certificate as earlier builds. Choose **Update** to keep your saved puzzle from versions 3–11, unlocked pictures and sound preference. Any spools beyond the seven new tray slots return to the supply with their remaining yarn counts.
 
 The APK is a locally signed build for direct installation. It requests no Android permissions. All artwork, sound generation, game logic and fonts run on the phone. There are no ads, purchases, account requirements or analytics. Clearing app data or uninstalling removes local progress.
 
@@ -27,7 +27,7 @@ Tap the gear to pause winding. Drag **Pull speed** to choose one of 21 speeds fr
 - Tap any of the five top spools. A new one slides into the bottom of that column until the reserve runs out. Each level starts with 20 spools on display and at least 30 in reserve. Some deals split yarn into smaller spools to keep a solution available with seven slots.
 - The seven slots above the supply hold spools that automatically wind matching yarn. The colored strip on the lower rail shows the exposed stitch in each column. A different color stops that column immediately, even if the same yarn continues around it on either side. Try the middle blue spool first to pull the pond apart.
 - Loose ends shoot toward the reel, then every exposed patch of that color starts pulling at once. The fabric slides down as the strands gather. If only part of a row fits, the spool shares its remaining space across the patches.
-- Each stitch fills two units. A gold bar fills as the number counts down. The rim and winding sounds follow the flow of yarn. At zero, the last curl winds in and the reel lifts away.
+- Each stitch fills two units. A gold bar fills as the number counts down. The rim and winding sounds follow the flow of yarn. Short ends sweep in first while the long strands curl toward the reel. At zero, the rim coasts through the final wrap and the spool springs out. You can use the freed slot immediately.
 - Keep tapping while the yarn winds. New spools and waiting colors join as soon as matching columns are available. Each reel winds at its own pace.
 - Three spools of the same color in the tray merge into one. Their remaining numbers add up and two slots open.
 - **Shuffle** rearranges the spools on display.
